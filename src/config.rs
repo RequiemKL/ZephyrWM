@@ -131,6 +131,7 @@ impl Default for Config {
                 move_speed: 5.0,
                 jump_force: 8.0,
                 gravity: 9.8,
+                allow_movement_in_pointer: true,
             },
             keybinds: KeybindsConfig {
                 toggle_immersive: "F1".to_string(),
