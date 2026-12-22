@@ -17,7 +17,7 @@ pub struct Renderer {
     pub queue: wgpu::Queue,
     pub config: wgpu::SurfaceConfiguration,
     
-    // 🆕 Добавляем компоненты для отрисовки геометрии
+    // Компоненты для отрисовки геометрии
     pub render_pipeline: wgpu::RenderPipeline,
     pub uniform_buffer: wgpu::Buffer,
     pub bind_group: wgpu::BindGroup,
@@ -76,27 +76,29 @@ impl Renderer {
         surface.configure(&device, &config);
         info!("✨ Surface сконфигурирован ({}x{})", size.width, size.height);
 
-        // 🆕 1. Загружаем WGSL шейдер из файла
+        // 1. Загружаем WGSL шейдер из файла
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Window Shader"),
             source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(include_str!("shaders/window.wgsl"))),
         });
 
-        // 🆕 2. Создаем Render Pipeline
+        // 2. Создаем Render Pipeline с учетом новых полей wgpu 22.x
         let render_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Window Render Pipeline"),
-            layout: None, // Автоматический layout на основе bind groups
+            layout: None,
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: "vs_main",
-                buffers: &[], // У нас нет vertex buffer, мы генерируем вершины в шейдере через vertex_index!
+                compilation_options: wgpu::PipelineCompilationOptions::default(), // ✅ ИСПРАВЛЕНО
+                buffers: &[],
             },
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
                 entry_point: "fs_main",
+                compilation_options: wgpu::PipelineCompilationOptions::default(), // ✅ ИСПРАВЛЕНО
                 targets: &[Some(wgpu::ColorTargetState {
                     format: config.format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING), // Включаем прозрачность!
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
             }),
@@ -112,10 +114,11 @@ impl Renderer {
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
             multiview: None,
+            cache: None, // ✅ ИСПРАВЛЕНО
         });
         info!("🔧 Render Pipeline создан");
 
-        // 🆕 3. Создаем Uniform Buffer (размер должен быть кратен 256 байтам для wgpu, но для 4x f32 = 16 байт, wgpu сам выровняет, но лучше задать явно)
+        // 3. Создаем Uniform Buffer
         let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Window Uniforms Buffer"),
             size: std::mem::size_of::<WindowUniforms>() as u64,
@@ -123,7 +126,7 @@ impl Renderer {
             mapped_at_creation: false,
         });
 
-        // 🆕 4. Создаем Bind Group (связывает буфер с шейдером)
+        // 4. Создаем Bind Group
         let bind_group_layout = render_pipeline.get_bind_group_layout(0);
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Window Bind Group"),
@@ -153,7 +156,7 @@ impl Renderer {
         }
     }
 
-    /// 🆕 Обновляет данные окна в GPU перед отрисовкой
+    /// Обновляет данные окна в GPU перед отрисовкой
     pub fn update_window_uniforms(&mut self, uniforms: WindowUniforms) {
         self.queue.write_buffer(
             &self.uniform_buffer,
@@ -178,13 +181,13 @@ impl Renderer {
         });
         
         {
-            let _render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            // ✅ ИСПРАВЛЕНО: добавлен `mut`, так как мы вызываем методы, изменяющие состояние pass-а
+            let mut render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("ZephyrWM Render Pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        // Темно-синий с фиолетовым оттенком — цвет Zephyr 🌬️
                         load: wgpu::LoadOp::Clear(wgpu::Color {
                             r: 0.05, g: 0.05, b: 0.15, a: 1.0,
                         }),
@@ -196,10 +199,10 @@ impl Renderer {
                 timestamp_writes: None,
             });
 
-            // 🆕 5. Рисуем наше ECS-окно!
-            _render_pass.set_pipeline(&self.render_pipeline);
-            _render_pass.set_bind_group(0, &self.bind_group, &[]);
-            _render_pass.draw(0..6, 0..1); // 6 вершин (2 треугольника = 1 квад), 1 экземпляр
+            // Рисуем наше ECS-окно!
+            render_pass.set_pipeline(&self.render_pipeline);
+            render_pass.set_bind_group(0, &self.bind_group, &[]);
+            render_pass.draw(0..6, 0..1); // 6 вершин (2 треугольника = 1 квад), 1 экземпляр
         }
         
         self.queue.submit(std::iter::once(encoder.finish()));
