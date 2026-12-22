@@ -1,3 +1,6 @@
+mod components;
+
+use components::{Transform, WindowSurface};
 use hecs::World;
 use log::info;
 use std::sync::Arc;
@@ -7,10 +10,8 @@ use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::window::{Window, WindowId};
 
 struct App {
-    // Arc нужен, чтобы wgpu мог безопасно работать с окном из разных потоков
     window: Option<Arc<Window>>,
     world: World,
-    // Графический пайплайн wgpu
     surface: Option<wgpu::Surface<'static>>,
     device: Option<wgpu::Device>,
     queue: Option<wgpu::Queue>,
@@ -24,36 +25,31 @@ impl ApplicationHandler for App {
                 event_loop
                     .create_window(
                         winit::window::Window::default_attributes()
-                            .with_title("ZephyrWM 🌬️ [Pre-Alpha: First Render]")
+                            .with_title("ZephyrWM 🌬️ [Pre-Alpha: Clean Exit]")
                             .with_inner_size(winit::dpi::LogicalSize::new(1280, 720)),
                     )
                     .unwrap(),
             );
             info!("🪟 Окно ZephyrWM создано!");
             
-            let entity = self.world.spawn(());
-            info!("📦 ECS сущность создана: {:?}", entity);
+            let transform = Transform::new(0.0, 1.5, -2.0);
+            let surface = WindowSurface::new(960, 540, "Тестовое окно");
+            
+            let entity = self.world.spawn((transform.clone(), surface.clone()));
+            info!("📦 Создано первое 3D-окно в ECS: {:?}", entity);
+            info!("   📍 Позиция: {:?}", transform.position);
+            info!("   📐 Размер: {}x{}", surface.width, surface.height);
+            info!("   🏷️ Заголовок: {}", surface.title);
 
-            // 🔥 ИНИЦИАЛИЗАЦИЯ WGPU PIPELINE
-            info!("🎨 Инициализация графического пайплайна...");
-            
             let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::default());
+            let surface_wgpu = instance.create_surface(window.clone()).unwrap();
             
-            // Создаем Surface — связь между окном и GPU
-            let surface = instance.create_surface(window.clone()).unwrap();
-            info!("🖼️ Surface создан (связь окно <-> GPU)");
-            
-            // Запрашиваем адаптер (GPU)
             let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::HighPerformance,
                 force_fallback_adapter: false,
-                compatible_surface: Some(&surface),
+                compatible_surface: Some(&surface_wgpu),
             })).expect("❌ Не удалось найти GPU адаптер!");
             
-            let info = adapter.get_info();
-            info!("🎮 GPU: {} ({:?})", info.name, info.backend);
-            
-            // Запрашиваем Device и Queue — инструменты для рендеринга
             let (device, queue) = pollster::block_on(adapter.request_device(
                 &wgpu::DeviceDescriptor {
                     label: Some("ZephyrWM Device"),
@@ -63,10 +59,8 @@ impl ApplicationHandler for App {
                 },
                 None,
             )).expect("❌ Не удалось создать Device!");
-            info!("⚙️ Device и Queue созданы");
             
-            // Конфигурируем Surface
-            let surface_caps = surface.get_capabilities(&adapter);
+            let surface_caps = surface_wgpu.get_capabilities(&adapter);
             let surface_format = surface_caps.formats
                 .iter()
                 .find(|f| f.is_srgb())
@@ -84,14 +78,12 @@ impl ApplicationHandler for App {
                 view_formats: vec![],
                 desired_maximum_frame_latency: 2,
             };
-            surface.configure(&device, &config);
-            info!("✨ Surface сконфигурирован ({}x{})", size.width, size.height);
+            surface_wgpu.configure(&device, &config);
             
-            // Запрашиваем первый redraw
             window.request_redraw();
             
             self.window = Some(window);
-            self.surface = Some(surface);
+            self.surface = Some(surface_wgpu);
             self.device = Some(device);
             self.queue = Some(queue);
             self.config = Some(config);
@@ -102,10 +94,17 @@ impl ApplicationHandler for App {
         match event {
             WindowEvent::CloseRequested => {
                 info!("👋 Завершение работы ZephyrWM... До встречи в Z-пространстве!");
+                
+                // 🔥 КРИТИЧЕСКИ ВАЖНО: Очищаем ресурсы wgpu ДО закрытия окна, 
+                // иначе будет Segmentation Fault при уничтожении Arc<Window>
+                self.surface = None;
+                self.device = None;
+                self.queue = None;
+                self.config = None;
+                
                 event_loop.exit();
             }
             WindowEvent::Resized(new_size) => {
-                // Переконфигурируем Surface при изменении размера окна
                 if let Some(config) = &mut self.config {
                     if new_size.width > 0 && new_size.height > 0 {
                         config.width = new_size.width;
@@ -120,11 +119,9 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::RedrawRequested => {
-                // 🎨 РЕНДЕРИНГ КАЖДОГО КАДРА
                 if let (Some(surface), Some(device), Some(queue), Some(_config)) = 
                     (&self.surface, &self.device, &self.queue, &self.config) {
                     
-                    // Получаем текущий кадр из Surface
                     let frame = match surface.get_current_texture() {
                         Ok(frame) => frame,
                         Err(e) => {
@@ -139,19 +136,14 @@ impl ApplicationHandler for App {
                     });
                     
                     {
-                        // 🌌 Очищаем окно цветом ночного неба Zephyr
                         let _render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                             label: Some("ZephyrWM Render Pass"),
                             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                                 view: &view,
                                 resolve_target: None,
                                 ops: wgpu::Operations {
-                                    // Темно-синий с фиолетовым оттенком — цвет Zephyr 🌬️
                                     load: wgpu::LoadOp::Clear(wgpu::Color {
-                                        r: 0.05,
-                                        g: 0.05,
-                                        b: 0.15,
-                                        a: 1.0,
+                                        r: 0.05, g: 0.05, b: 0.15, a: 1.0,
                                     }),
                                     store: wgpu::StoreOp::Store,
                                 },
@@ -162,13 +154,10 @@ impl ApplicationHandler for App {
                         });
                     }
                     
-                    // Отправляем команды на GPU
                     queue.submit(std::iter::once(encoder.finish()));
-                    // Показываем кадр на экране
                     frame.present();
                 }
                 
-                // Запрашиваем следующий кадр (бесконечный цикл рендеринга)
                 if let Some(window) = &self.window {
                     window.request_redraw();
                 }
@@ -179,8 +168,11 @@ impl ApplicationHandler for App {
 }
 
 fn main() {
+    // 🔥 ФИЛЬТРАЦИЯ ЛОГОВ: Отключаем спам от загрузчика Vulkan
     env_logger::builder()
         .filter_level(log::LevelFilter::Info)
+        .filter_module("wgpu_hal::vulkan::instance", log::LevelFilter::Error) // Тихо для instance
+        .filter_module("wgpu_hal", log::LevelFilter::Warn) // Только предупреждения и ошибки для hal
         .init();
 
     info!("🌬️ ZephyrWM: Ядро инициализировано!");
