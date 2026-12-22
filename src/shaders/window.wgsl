@@ -1,7 +1,8 @@
-// Структура данных, которую мы передаем из Rust (Uniform Buffer)
 struct WindowUniforms {
-    position: vec2<f32>, // X, Y (в нормализованных координатах от -1.0 до 1.0)
-    scale: vec2<f32>,    // Ширина и высота
+    model_pos: vec2<f32>,
+    model_scale: vec2<f32>,
+    view: mat4x4<f32>,
+    projection: mat4x4<f32>,
 }
 
 @group(0) @binding(0)
@@ -12,34 +13,39 @@ struct VertexOutput {
     @location(0) color: vec4<f32>,
 }
 
-// Вершинный шейдер: генерирует 4 угла прямоугольника через switch (без буфера вершин)
 @vertex
 fn vs_main(@builtin(vertex_index) vertex_index: u32) -> VertexOutput {
-    // Пуленепробиваемый способ задать 6 вершин (2 треугольника = 1 квад)
     var out_pos: vec2<f32>;
     switch (vertex_index) {
+        // 🆕 ПРАВИЛЬНЫЙ CCW порядок (counter-clockwise)
+        // Треугольник 1
         case 0u: { out_pos = vec2<f32>(-1.0, -1.0); } // Левый нижний
         case 1u: { out_pos = vec2<f32>( 1.0, -1.0); } // Правый нижний
-        case 2u: { out_pos = vec2<f32>(-1.0,  1.0); } // Левый верхний
-        case 3u: { out_pos = vec2<f32>(-1.0,  1.0); } // Левый верхний (повтор)
-        case 4u: { out_pos = vec2<f32>( 1.0, -1.0); } // Правый нижний (повтор)
-        case 5u: { out_pos = vec2<f32>( 1.0,  1.0); } // Правый верхний
+        case 2u: { out_pos = vec2<f32>( 1.0,  1.0); } // Правый верхний
+        // Треугольник 2
+        case 3u: { out_pos = vec2<f32>(-1.0, -1.0); } // Левый нижний (повтор)
+        case 4u: { out_pos = vec2<f32>( 1.0,  1.0); } // Правый верхний (повтор)
+        case 5u: { out_pos = vec2<f32>(-1.0,  1.0); } // Левый верхний
         default: { out_pos = vec2<f32>(0.0, 0.0); }
     }
 
-    // Применяем масштаб и позицию из ECS
-    let transformed_pos = out_pos * uniforms.scale + uniforms.position;
+    // 1. Локальные -> Мировые координаты
+    let local_pos = vec4<f32>(out_pos.x * uniforms.model_scale.x, out_pos.y * uniforms.model_scale.y, 0.0, 1.0);
+    let world_pos = local_pos + vec4<f32>(uniforms.model_pos.x, uniforms.model_pos.y, 0.0, 0.0);
+    
+    // 2. Мировые -> Координаты камеры (View)
+    let view_pos = uniforms.view * world_pos;
+    
+    // 3. Координаты камеры -> Clip Space (Projection)
+    let clip_pos = uniforms.projection * view_pos;
 
     var out: VertexOutput;
-    out.position = vec4<f32>(transformed_pos, 0.0, 1.0);
-    
-    // Цвет Zephyr: светло-голубой с легкой прозрачностью для "стеклянного" эффекта окна
+    out.position = clip_pos;
     out.color = vec4<f32>(0.4, 0.7, 1.0, 0.9); 
     
     return out;
 }
 
-// Фрагментный шейдер: просто возвращает цвет
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     return in.color;
