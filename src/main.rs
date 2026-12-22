@@ -1,3 +1,14 @@
+//! # ZephyrWM
+//! 
+//! Next-generation, spatial 3D window manager and compositor.
+//! Стирает границу между рабочим столом и игровым движком.
+//! 
+//! ## Архитектура
+//! - `main.rs`: Точка входа и конфигурация логирования.
+//! - `app.rs`: Управление жизненным циклом окна и событиями.
+//! - `renderer.rs`: Инкапсуляция графического пайплайна `wgpu`.
+//! - `components/`: ECS-компоненты (Transform, WindowSurface).
+
 mod app;
 mod components;
 mod renderer;
@@ -8,8 +19,8 @@ use winit::event_loop::EventLoop;
 
 fn main() {
     // 🔥 БОЖЕСТВЕННАЯ ФИЛЬТРАЦИЯ ЛОГОВ:
-    // По умолчанию показываем только Warn и Error для всех внешних библиотек (wgpu, winit и т.д.)
-    // Но разрешаем Info для нашего собственного кода (zephyrwm)
+    // По умолчанию показываем только Warn и Error для внешних библиотек.
+    // Разрешаем Info только для нашего собственного кода (crate "zephyrwm").
     env_logger::builder()
         .filter_level(log::LevelFilter::Warn)
         .filter_module("zephyrwm", log::LevelFilter::Info)

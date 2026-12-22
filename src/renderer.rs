@@ -2,19 +2,29 @@ use log::info;
 use std::sync::Arc;
 use winit::window::Window;
 
+/// Графический рендерер ZephyrWM.
+/// 
+/// Инкапсулирует всю логику взаимодействия с GPU через `wgpu`.
+/// Отвечает за создание поверхности, запрос устройства и отрисовку кадров.
 pub struct Renderer {
+    /// Поверхность для рендеринга, привязанная к окну ОС
     pub surface: wgpu::Surface<'static>,
+    /// Логическое устройство GPU и его возможности
     pub device: wgpu::Device,
+    /// Очередь команд для отправки задач на GPU
     pub queue: wgpu::Queue,
+    /// Конфигурация поверхности (формат, размеры, режим презентации)
     pub config: wgpu::SurfaceConfiguration,
 }
 
 impl Renderer {
+    /// Асинхронно инициализирует графический пайплайн для заданного окна.
     pub async fn new(window: Arc<Window>) -> Self {
         info!("🎨 Инициализация графического пайплайна...");
         
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::default());
-        let surface = instance.create_surface(window).unwrap();
+        // ИСПРАВЛЕНИЕ: клонируем Arc, чтобы не перемещать (move) владение окном
+        let surface = instance.create_surface(window.clone()).unwrap();
         info!("🖼️ Surface создан (связь окно <-> GPU)");
         
         let adapter = instance.request_adapter(&wgpu::RequestAdapterOptions {
@@ -61,6 +71,7 @@ impl Renderer {
         Self { surface, device, queue, config }
     }
 
+    /// Переконфигурирует поверхность при изменении размера окна.
     pub fn resize(&mut self, new_size: winit::dpi::PhysicalSize<u32>) {
         if new_size.width > 0 && new_size.height > 0 {
             self.config.width = new_size.width;
@@ -69,6 +80,7 @@ impl Renderer {
         }
     }
 
+    /// Выполняет отрисовку одного кадра (пока просто очистка цветом Zephyr).
     pub fn render(&mut self) {
         let frame = match self.surface.get_current_texture() {
             Ok(frame) => frame,

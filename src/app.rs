@@ -8,6 +8,10 @@ use winit::event::WindowEvent;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{Window, WindowId};
 
+/// Главное состояние приложения ZephyrWM.
+/// 
+/// Управляет жизненным циклом окна, миром ECS и делегирует 
+/// задачи отрисовки модулю `Renderer`.
 pub struct App {
     window: Option<Arc<Window>>,
     world: World,
@@ -15,6 +19,7 @@ pub struct App {
 }
 
 impl App {
+    /// Создает новый экземпляр приложения с пустым миром ECS.
     pub fn new() -> Self {
         Self {
             window: None,
@@ -25,20 +30,21 @@ impl App {
 }
 
 impl ApplicationHandler for App {
+    /// Вызывается, когда система готова отрисовывать окно (или после его воссоздания).
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_none() {
             let window = Arc::new(
                 event_loop
                     .create_window(
                         winit::window::Window::default_attributes()
-                            .with_title("ZephyrWM 🌬️ [Pre-Alpha: Clean Arch]")
+                            .with_title("ZephyrWM 🌬️ [Pre-Alpha: Docs & Clean]")
                             .with_inner_size(winit::dpi::LogicalSize::new(1280, 720)),
                     )
                     .unwrap(),
             );
             info!("🪟 Окно ZephyrWM создано!");
             
-            // Создаем первую сущность в ECS
+            // Создаем первую тестовую сущность в ECS
             let transform = Transform::new(0.0, 1.5, -2.0);
             let surface = WindowSurface::new(960, 540, "Тестовое окно");
             let entity = self.world.spawn((transform.clone(), surface.clone()));
@@ -60,6 +66,7 @@ impl ApplicationHandler for App {
         }
     }
 
+    /// Обрабатывает события, поступающие от оконного менеджера ОС.
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _window_id: WindowId, event: WindowEvent) {
         match event {
             WindowEvent::CloseRequested => {
