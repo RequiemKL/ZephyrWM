@@ -7,23 +7,26 @@ use winit::window::Window;
 /// Инкапсулирует всю логику взаимодействия с GPU через `wgpu`.
 /// Отвечает за создание поверхности, запрос устройства и отрисовку кадров.
 pub struct Renderer {
-    /// Поверхность для рендеринга, привязанная к окну ОС
     pub surface: wgpu::Surface<'static>,
-    /// Логическое устройство GPU и его возможности
     pub device: wgpu::Device,
-    /// Очередь команд для отправки задач на GPU
     pub queue: wgpu::Queue,
-    /// Конфигурация поверхности (формат, размеры, режим презентации)
     pub config: wgpu::SurfaceConfiguration,
 }
 
 impl Renderer {
     /// Асинхронно инициализирует графический пайплайн для заданного окна.
+    /// 
+    /// Мы явно указываем использование только Vulkan бэкенда,
+    /// чтобы избежать лишних варнингов от GLES под Wayland.
     pub async fn new(window: Arc<Window>) -> Self {
         info!("🎨 Инициализация графического пайплайна...");
         
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::default());
-        // ИСПРАВЛЕНИЕ: клонируем Arc, чтобы не перемещать (move) владение окном
+        // ЯВНО указываем только Vulkan — это убирает варнинг про GLES
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::VULKAN,
+            ..Default::default()
+        });
+        
         let surface = instance.create_surface(window.clone()).unwrap();
         info!("🖼️ Surface создан (связь окно <-> GPU)");
         
@@ -71,7 +74,6 @@ impl Renderer {
         Self { surface, device, queue, config }
     }
 
-    /// Переконфигурирует поверхность при изменении размера окна.
     pub fn resize(&mut self, new_size: winit::dpi::PhysicalSize<u32>) {
         if new_size.width > 0 && new_size.height > 0 {
             self.config.width = new_size.width;
@@ -80,7 +82,6 @@ impl Renderer {
         }
     }
 
-    /// Выполняет отрисовку одного кадра (пока просто очистка цветом Zephyr).
     pub fn render(&mut self) {
         let frame = match self.surface.get_current_texture() {
             Ok(frame) => frame,
@@ -102,7 +103,6 @@ impl Renderer {
                     view: &view,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        // Темно-синий с фиолетовым оттенком — цвет Zephyr 🌬️
                         load: wgpu::LoadOp::Clear(wgpu::Color {
                             r: 0.05, g: 0.05, b: 0.15, a: 1.0,
                         }),

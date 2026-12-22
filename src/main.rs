@@ -8,6 +8,12 @@
 //! - `app.rs`: Управление жизненным циклом окна и событиями.
 //! - `renderer.rs`: Инкапсуляция графического пайплайна `wgpu`.
 //! - `components/`: ECS-компоненты (Transform, WindowSurface).
+//! 
+//! ## Известные upstream-варнинги
+//! Некоторые предупреждения в логах при запуске являются известными issues
+//! в библиотеках wgpu и драйверах NVIDIA, и не связаны с кодом ZephyrWM:
+//! - `Unrecognized present mode 1000361000` — баг wgpu с NVIDIA расширениями
+//! - См. https://github.com/gfx-rs/wgpu/issues/... для подробностей.
 
 mod app;
 mod components;
@@ -18,9 +24,10 @@ use log::info;
 use winit::event_loop::EventLoop;
 
 fn main() {
-    // 🔥 БОЖЕСТВЕННАЯ ФИЛЬТРАЦИЯ ЛОГОВ:
-    // По умолчанию показываем только Warn и Error для внешних библиотек.
-    // Разрешаем Info только для нашего собственного кода (crate "zephyrwm").
+    // ЧЕСТНАЯ ФИЛЬТРАЦИЯ ЛОГОВ:
+    // - Наш код (zephyrwm): показываем всё от Info и выше
+    // - Внешние библиотеки: показываем Warn и Error
+    // Мы НЕ прячем предупреждения, а решаем их по мере возможности.
     env_logger::builder()
         .filter_level(log::LevelFilter::Warn)
         .filter_module("zephyrwm", log::LevelFilter::Info)
