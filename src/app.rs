@@ -1,5 +1,5 @@
 use crate::components::{Transform, WindowSurface};
-use crate::renderer::Renderer;
+use crate::renderer::{Renderer, WindowUniforms};
 use hecs::World;
 use log::info;
 use std::sync::Arc;
@@ -8,53 +8,50 @@ use winit::event::WindowEvent;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{Window, WindowId};
 
-/// Главное состояние приложения ZephyrWM.
-/// 
-/// Управляет жизненным циклом окна, миром ECS и делегирует 
-/// задачи отрисовки модулю `Renderer`.
 pub struct App {
     window: Option<Arc<Window>>,
     world: World,
     renderer: Option<Renderer>,
+    // Сохраняем ID нашей тестовой сущности, чтобы доставать её данные каждый кадр
+    test_window_entity: Option<hecs::Entity>,
 }
 
 impl App {
-    /// Создает новый экземпляр приложения с пустым миром ECS.
     pub fn new() -> Self {
         Self {
             window: None,
             world: World::new(),
             renderer: None,
+            test_window_entity: None,
         }
     }
 }
 
 impl ApplicationHandler for App {
-    /// Вызывается, когда система готова отрисовывать окно (или после его воссоздания).
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_none() {
             let window = Arc::new(
                 event_loop
                     .create_window(
                         winit::window::Window::default_attributes()
-                            .with_title("ZephyrWM 🌬️ [Pre-Alpha: Docs & Clean]")
+                            .with_title("ZephyrWM 🌬️ [Pre-Alpha: First Geometry]")
                             .with_inner_size(winit::dpi::LogicalSize::new(1280, 720)),
                     )
                     .unwrap(),
             );
             info!("🪟 Окно ZephyrWM создано!");
             
-            // Создаем первую тестовую сущность в ECS
-            let transform = Transform::new(0.0, 1.5, -2.0);
-            let surface = WindowSurface::new(960, 540, "Тестовое окно");
+            // Создаем ECS сущность
+            let transform = Transform::new(0.0, 0.0, 0.0); // Пока в 2D (центр экрана)
+            let surface = WindowSurface::new(400, 300, "Тестовое окно"); // 400x300 пикселей
+            
             let entity = self.world.spawn((transform.clone(), surface.clone()));
+            self.test_window_entity = Some(entity);
             
             info!("📦 Создано первое 3D-окно в ECS: {:?}", entity);
             info!("   📍 Позиция: {:?}", transform.position);
             info!("   📐 Размер: {}x{}", surface.width, surface.height);
-            info!("   🏷️ Заголовок: {}", surface.title);
 
-            // Инициализируем рендерер асинхронно
             let window_clone = window.clone();
             let renderer = pollster::block_on(Renderer::new(window_clone));
             self.renderer = Some(renderer);
@@ -66,12 +63,10 @@ impl ApplicationHandler for App {
         }
     }
 
-    /// Обрабатывает события, поступающие от оконного менеджера ОС.
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _window_id: WindowId, event: WindowEvent) {
         match event {
             WindowEvent::CloseRequested => {
                 info!("👋 Завершение работы ZephyrWM... До встречи в Z-пространстве!");
-                // Очищаем рендерер ПЕРЕД закрытием окна, чтобы избежать segfault
                 self.renderer = None;
                 event_loop.exit();
             }
@@ -84,7 +79,22 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::RedrawRequested => {
-                if let Some(renderer) = &mut self.renderer {
+                if let (Some(renderer), Some(entity)) = (&mut self.renderer, self.test_window_entity) {
+                    // 🌟 БОЖЕСТВЕННЫЙ МОМЕНТ: Читаем данные из ECS и передаем в GPU!
+                    if let Ok((transform, surface)) = self.world.query_one_mut::<(&Transform, &WindowSurface)>(entity) {
+                        
+                        // Конвертируем пиксели в нормализованные координаты (-1.0 до 1.0)
+                        // Для простоты пока жестко зададим масштаб относительно окна 1280x720
+                        let scale_x = (surface.width as f32) / 640.0; 
+                        let scale_y = (surface.height as f32) / 360.0;
+                        
+                        let uniforms = WindowUniforms {
+                            position: [transform.position[0], transform.position[1]],
+                            scale: [scale_x, scale_y],
+                        };
+                        
+                        renderer.update_window_uniforms(uniforms);
+                    }
                     renderer.render();
                 }
                 if let Some(window) = &self.window {
