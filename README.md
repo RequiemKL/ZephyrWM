@@ -51,5 +51,26 @@ ZephyrWM стирает границу между рабочим столом и
     Сетевых технологий (WebRTC, P2P)
     3D-дизайна и создания тем/моделей
 
+## 🐛 Known Upstream Warnings
+
+When running ZephyrWM, you may see some warnings in the terminal that are **not** caused by our code, but are known issues in upstream libraries:
+
+- `Unrecognized present mode 1000361000` — This is a known issue in `wgpu` when working with NVIDIA drivers. The present mode is an NVIDIA-specific extension that `wgpu` doesn't recognize yet. It does not affect functionality.
+- Other Vulkan/GLES-related warnings may appear depending on your system configuration.
+
+We are actively monitoring these issues and will update dependencies as fixes become available.
+
+## 🔧 Development Setup
+
+For development, we recommend installing Vulkan validation layers:
+```bash
+# Arch Linux
+sudo pacman -S vulkan-validation-layers
+
+# Ubuntu/Debian
+sudo apt install vulkan-validationlayers
+'''
+This enables Vulkan's built-in error checking, which catches many GPU programming mistakes early.
+
 📜 Лицензия
 Этот проект распространяется под лицензией MIT
