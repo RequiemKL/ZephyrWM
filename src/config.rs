@@ -24,7 +24,6 @@ pub struct PlayerConfig {
 
 #[derive(Debug, Deserialize, Clone)]
 pub struct KeybindsConfig {
-    pub toggle_immersive: String,
     pub toggle_pointer: String,
     pub toggle_flying: String,
     pub forward: String,
@@ -83,7 +82,6 @@ gravity = 9.8
 allow_movement_in_pointer = true
 
 [keybinds]
-toggle_immersive = "F1"
 toggle_pointer = "Tab"
 toggle_flying = "V"
 forward = "W"
@@ -134,7 +132,6 @@ impl Default for Config {
                 allow_movement_in_pointer: true,
             },
             keybinds: KeybindsConfig {
-                toggle_immersive: "F1".to_string(),
                 toggle_pointer: "Tab".to_string(),
                 toggle_flying: "V".to_string(),
                 forward: "W".to_string(),
