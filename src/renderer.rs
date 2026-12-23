@@ -5,6 +5,20 @@ use winit::window::Window;
 /// Данные для отрисовки окна, приходящие из ECS и Камеры.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct ChromeUniforms {
+    pub window_pos: [f32; 2],
+    pub window_size: [f32; 2],
+    pub border_thickness: f32,
+    pub border_color: [f32; 4],
+    pub corner_radius: f32,
+    pub glow_color: [f32; 4],
+    pub glow_intensity: f32,
+    pub glow_radius: f32,
+    pub time: f32,
+}
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct WindowUniforms {
     pub model_pos: [f32; 2],      // X, Y в мировом пространстве
     pub model_scale: [f32; 2],    // Ширина, Высота в мировых единицах
@@ -127,6 +141,62 @@ impl Renderer {
         });
         info!("🔧 Render Pipeline создан");
 
+        // 🆕 Создаём Chrome Pipeline
+        let chrome_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("Chrome Shader"),
+            source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(include_str!("shaders/chrome.wgsl"))),
+        });
+
+        let chrome_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("Chrome Render Pipeline"),
+            layout: None,
+            vertex: wgpu::VertexState {
+                module: &chrome_shader,
+                entry_point: "vs_main",
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &chrome_shader,
+                entry_point: "fs_main",
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: config.format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                polygon_mode: wgpu::PolygonMode::Fill,
+                ..Default::default()
+            },
+            depth_stencil: None, // Chrome рендерится поверх всего
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
+        info!("🎨 Chrome Pipeline создан");
+
+        let chrome_uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Chrome Uniforms Buffer"),
+            size: std::mem::size_of::<ChromeUniforms>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        let chrome_bind_group_layout = chrome_pipeline.get_bind_group_layout(0);
+        let chrome_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Chrome Bind Group"),
+            layout: &chrome_bind_group_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: chrome_uniform_buffer.as_entire_binding(),
+            }],
+        });
+
         let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Window Uniforms Buffer"),
             size: std::mem::size_of::<WindowUniforms>() as u64,
@@ -154,6 +224,9 @@ impl Renderer {
             bind_group,
             depth_texture,
             depth_texture_view,
+            chrome_pipeline,
+            chrome_uniform_buffer,
+            chrome_bind_group,
         }
     }
 
@@ -184,6 +257,10 @@ impl Renderer {
 
     pub fn update_window_uniforms(&mut self, uniforms: WindowUniforms) {
         self.queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&uniforms));
+    }
+
+    pub fn update_chrome_uniforms(&mut self, uniforms: ChromeUniforms) {
+        self.queue.write_buffer(&self.chrome_uniform_buffer, 0, bytemuck::bytes_of(&uniforms));
     }
 
     pub fn render(&mut self) {
@@ -226,6 +303,28 @@ impl Renderer {
             render_pass.set_pipeline(&self.render_pipeline);
             render_pass.set_bind_group(0, &self.bind_group, &[]);
             render_pass.draw(0..6, 0..1);
+        }
+
+        // 🆕 Chrome render pass (поверх окна)
+        {
+            let mut chrome_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Chrome Render Pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load, // Загружаем существующий контент
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                occlusion_query_set: None,
+                timestamp_writes: None,
+            });
+
+            chrome_pass.set_pipeline(&self.chrome_pipeline);
+            chrome_pass.set_bind_group(0, &self.chrome_bind_group, &[]);
+            chrome_pass.draw(0..6, 0..1);
         }
         
         self.queue.submit(std::iter::once(encoder.finish()));

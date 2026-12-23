@@ -1,7 +1,8 @@
+use crate::chrome::{BorderConfig, GlowConfig, WindowBorder, GlowEffect};
 use crate::components::{Transform, WindowSurface};
 use crate::config::{parse_keycode, Config};
 use crate::player::{InteractionMode, MovementMode, Player};
-use crate::renderer::{Renderer, WindowUniforms};
+use crate::renderer::{ChromeUniforms, Renderer, WindowUniforms};
 use hecs::World;
 use log::info;
 use std::sync::Arc;
@@ -63,7 +64,23 @@ impl ApplicationHandler for App {
             let transform = Transform::new(0.0, 0.0, 0.0);
             let surface = WindowSurface::new(1, 1, "Тестовое 3D окно");
             
-            let entity = self.world.spawn((transform.clone(), surface.clone()));
+            // 🆕 Добавляем chrome компоненты
+            let border = WindowBorder::new(BorderConfig {
+                thickness: 0.05,
+                color: [0.4, 0.4, 0.9, 1.0], // Синяя рамка
+                corner_radius: 0.1,
+                animated: true,
+                animation_speed: 2.0,
+            });
+            
+            let glow = GlowEffect::new(GlowConfig {
+                enabled: true,
+                color: [0.6, 0.3, 0.9, 1.0], // Фиолетовый glow
+                intensity: 0.8,
+                radius: 0.2,
+            });
+            
+            let entity = self.world.spawn((transform.clone(), surface.clone(), border, glow));
             self.test_window_entity = Some(entity);
             
             info!("📦 Создано первое 3D-окно в ECS: {:?}", entity);
@@ -181,7 +198,7 @@ impl ApplicationHandler for App {
                     let delta_time = self.player.update_delta_time();
                     self.player.update_physics(delta_time);
 
-                    if let Ok((transform, surface)) = self.world.query_one_mut::<(&Transform, &WindowSurface)>(entity) {
+                    if let Ok((transform, surface, border, glow)) = self.world.query_one_mut::<(&Transform, &WindowSurface, &mut WindowBorder, &GlowEffect)>(entity) {
                         let size = window.inner_size();
                         let aspect = size.width as f32 / size.height as f32;
                         let projection = self.player.projection_matrix(aspect);
@@ -193,6 +210,22 @@ impl ApplicationHandler for App {
                             projection: projection.cols,
                         };
                         renderer.update_window_uniforms(uniforms);
+                        
+                        // 🆕 Обновляем chrome uniforms
+                        border.update(delta_time);
+                        
+                        let chrome_uniforms = ChromeUniforms {
+                            window_pos: [transform.position[0], transform.position[1]],
+                            window_size: [surface.width as f32, surface.height as f32],
+                            border_thickness: border.config.thickness,
+                            border_color: border.config.color,
+                            corner_radius: border.config.corner_radius,
+                            glow_color: glow.config.color,
+                            glow_intensity: glow.config.intensity,
+                            glow_radius: glow.config.radius,
+                            time: border.time,
+                        };
+                        renderer.update_chrome_uniforms(chrome_uniforms);
                     }
                     renderer.render();
                 }

@@ -7,6 +7,7 @@ mod components;
 mod renderer;
 mod math;
 mod player;
+mod chrome;  // 🆕 Визуальная оболочка окон (рамка + glow)
 mod config; // 🆕 Игрок — камера + настройки + будущая моделька
 
 use app::App;
