@@ -21,27 +21,29 @@ struct VertexOutput {
 
 @vertex
 fn vs_main(@builtin(vertex_index) vertex_index: u32) -> VertexOutput {
-    // Генерируем квад, покрывающий окно + glow
-    let padding = uniforms.glow_radius;
-    let pos = array<vec2<f32>, 6>(
-        vec2<f32>(-1.0, -1.0),
-        vec2<f32>( 1.0, -1.0),
-        vec2<f32>( 1.0,  1.0),
-        vec2<f32>(-1.0, -1.0),
-        vec2<f32>( 1.0,  1.0),
-        vec2<f32>(-1.0,  1.0),
-    );
+    // 🆕 ИСПОЛЬЗУЕМ SWITCH ВМЕСТО ДИНАМИЧЕСКОЙ ИНДЕКСАЦИИ МАССИВА
+    var out_pos: vec2<f32>;
+    switch (vertex_index) {
+        case 0u: { out_pos = vec2<f32>(-1.0, -1.0); }
+        case 1u: { out_pos = vec2<f32>( 1.0, -1.0); }
+        case 2u: { out_pos = vec2<f32>( 1.0,  1.0); }
+        case 3u: { out_pos = vec2<f32>(-1.0, -1.0); }
+        case 4u: { out_pos = vec2<f32>( 1.0,  1.0); }
+        case 5u: { out_pos = vec2<f32>(-1.0,  1.0); }
+        default: { out_pos = vec2<f32>(0.0, 0.0); }
+    }
     
-    // Масштабируем и позиционируем
+    // Масштабируем и позиционируем с учетом glow
+    let padding = uniforms.glow_radius;
     let size_with_glow = uniforms.window_size + vec2<f32>(padding * 2.0);
     let center = uniforms.window_pos + uniforms.window_size * 0.5;
-    let world_pos = pos[vertex_index] * size_with_glow * 0.5 + center;
+    let world_pos = out_pos * size_with_glow * 0.5 + center;
     
     var out: VertexOutput;
     out.position = vec4<f32>(world_pos, 0.0, 1.0);
     
     // UV координаты (0..1) для SDF
-    out.uv = pos[vertex_index] * 0.5 + 0.5;
+    out.uv = out_pos * 0.5 + 0.5;
     
     return out;
 }
@@ -56,7 +58,6 @@ fn rounded_rect_sdf(p: vec2<f32>, size: vec2<f32>, radius: f32) -> f32 {
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // Преобразуем UV в локальные координаты окна
     let local_pos = (in.uv - 0.5) * uniforms.window_size;
-    let half_size = uniforms.window_size * 0.5;
     
     // SDF для окна
     let window_dist = rounded_rect_sdf(local_pos, uniforms.window_size, uniforms.corner_radius);

@@ -34,8 +34,12 @@ pub struct Renderer {
     pub render_pipeline: wgpu::RenderPipeline,
     pub uniform_buffer: wgpu::Buffer,
     pub bind_group: wgpu::BindGroup,
-    pub depth_texture: wgpu::Texture, // 🆕 Буфер глубины
+    pub depth_texture: wgpu::Texture,
     pub depth_texture_view: wgpu::TextureView,
+    // 🆕 Chrome rendering (рамка и glow)
+    pub chrome_pipeline: wgpu::RenderPipeline,
+    pub chrome_uniform_buffer: wgpu::Buffer,
+    pub chrome_bind_group: wgpu::BindGroup,
 }
 
 impl Renderer {
