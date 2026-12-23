@@ -4,6 +4,7 @@
 
 /// Конфигурация рамки окна
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub struct BorderConfig {
     /// Толщина рамки в пикселях
     pub thickness: f32,

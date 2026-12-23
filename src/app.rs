@@ -198,7 +198,7 @@ impl ApplicationHandler for App {
                     let delta_time = self.player.update_delta_time();
                     self.player.update_physics(delta_time);
 
-                    if let Ok((transform, surface, border, glow)) = self.world.query_one_mut::<(&Transform, &WindowSurface, &mut WindowBorder, &GlowEffect)>(entity) {
+                    if let Ok((transform, surface, border, _glow)) = self.world.query_one_mut::<(&Transform, &WindowSurface, &mut WindowBorder, &GlowEffect)>(entity) {
                         let size = window.inner_size();
                         let aspect = size.width as f32 / size.height as f32;
                         let projection = self.player.projection_matrix(aspect);
@@ -214,16 +214,21 @@ impl ApplicationHandler for App {
                         // 🆕 Обновляем chrome uniforms
                         border.update(delta_time);
                         
+                        let size = window.inner_size();
+                        let aspect = size.width as f32 / size.height as f32;
+                        
                         let chrome_uniforms = ChromeUniforms {
-                            window_pos: [transform.position[0], transform.position[1]],
-                            window_size: [surface.width as f32, surface.height as f32],
-                            border_thickness: border.config.thickness,
-                            border_color: border.config.color,
-                            corner_radius: border.config.corner_radius,
-                            glow_color: glow.config.color,
-                            glow_intensity: glow.config.intensity,
-                            glow_radius: glow.config.radius,
-                            time: border.time,
+                            model_pos: [transform.position[0], transform.position[1], 0.0, 0.0],
+                            model_scale: [surface.width as f32, surface.height as f32, 0.0, 0.0],
+                            border_thickness: 0.008,     // Очень тонкая, элегантная рамка
+                            corner_radius: 0.06,         // Мягкие скругления
+                            glow_radius: 0.04,           // Компактное свечение
+                            aspect_ratio: aspect,        
+                            border_color: [0.5, 0.6, 0.9, 1.0],  // Светлый неон
+                            header_color: [0.1, 0.1, 0.15, 0.9], // Глубокий темный цвет для шапки
+                            glow_color: [0.4, 0.5, 1.0, 1.0],    
+                            view: self.player.camera.view_matrix().cols,
+                            projection: projection.cols,
                         };
                         renderer.update_chrome_uniforms(chrome_uniforms);
                     }

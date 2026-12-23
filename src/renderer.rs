@@ -6,16 +6,18 @@ use winit::window::Window;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct ChromeUniforms {
-    pub window_pos: [f32; 2],
-    pub window_size: [f32; 2],
-    pub border_thickness: f32,
-    pub border_color: [f32; 4],
-    pub corner_radius: f32,
-    pub glow_color: [f32; 4],
-    pub glow_intensity: f32,
-    pub glow_radius: f32,
-    pub time: f32,
-}
+    pub model_pos: [f32; 4],             // 16 байт
+    pub model_scale: [f32; 4],           // 16 байт
+    pub border_thickness: f32,           // 4 байта
+    pub corner_radius: f32,              // 4 байта
+    pub glow_radius: f32,                // 4 байта
+    pub aspect_ratio: f32,               // 4 байта (КРИТИЧНО для идеальных кругов/скруглений)
+    pub border_color: [f32; 4],          // 16 байт
+    pub header_color: [f32; 4],          // 16 байт
+    pub glow_color: [f32; 4],            // 16 байт
+    pub view: [[f32; 4]; 4],             // 64 байта
+    pub projection: [[f32; 4]; 4],       // 64 байта
+} // ИТОГО: 16+16+16+16+16+16+64+64 = 224 байта. 224 % 16 == 0. ИДЕАЛЬНО. // ИТОГО: РОВНО 208 БАЙТ. 208 % 16 == 0. ИДЕАЛЬНО. // Итого: 192 байта (идеальное выравнивание) // Итого: 16 + 16 + 4 + 12 + 16 + 64 + 64 = 192 байта // Итого: 176 байт (кратно 16)
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
@@ -177,7 +179,13 @@ impl Renderer {
                 polygon_mode: wgpu::PolygonMode::Fill,
                 ..Default::default()
             },
-            depth_stencil: None, // Chrome рендерится поверх всего
+            depth_stencil: Some(wgpu::DepthStencilState { // UI рисуется поверх, не записывая глубину
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: false, // Не перезаписываем Z-буфер
+                depth_compare: wgpu::CompareFunction::Always, // Всегда рисуем поверх
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
             multisample: wgpu::MultisampleState::default(),
             multiview: None,
             cache: None,
@@ -317,11 +325,18 @@ impl Renderer {
                     view: &view,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load, // Загружаем существующий контент
+                        load: wgpu::LoadOp::Load,
                         store: wgpu::StoreOp::Store,
                     },
                 })],
-                depth_stencil_attachment: None,
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.depth_texture_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Load, // Не очищаем, проверяем глубину
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
                 occlusion_query_set: None,
                 timestamp_writes: None,
             });

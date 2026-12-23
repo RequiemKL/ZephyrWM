@@ -1,14 +1,16 @@
-// Chrome Shader — рамка + glow с использованием SDF
+// Premium Chrome Shader v2: Correct scaling, elegant header, perfect SDF cross
 struct ChromeUniforms {
-    window_pos: vec2<f32>,      // Позиция окна (NDC)
-    window_size: vec2<f32>,     // Размер окна (NDC)
-    border_thickness: f32,      // Толщина рамки
-    border_color: vec4<f32>,    // Цвет рамки
-    corner_radius: f32,         // Скругление углов
-    glow_color: vec4<f32>,      // Цвет glow
-    glow_intensity: f32,        // Интенсивность glow
-    glow_radius: f32,           // Радиус glow
-    time: f32,                  // Время для анимации
+    model_pos: vec4<f32>,
+    model_scale: vec4<f32>,
+    border_thickness: f32,
+    corner_radius: f32,
+    glow_radius: f32,
+    aspect_ratio: f32,
+    border_color: vec4<f32>,
+    header_color: vec4<f32>,
+    glow_color: vec4<f32>,
+    view: mat4x4<f32>,
+    projection: mat4x4<f32>,
 }
 
 @group(0) @binding(0)
@@ -21,7 +23,6 @@ struct VertexOutput {
 
 @vertex
 fn vs_main(@builtin(vertex_index) vertex_index: u32) -> VertexOutput {
-    // 🆕 ИСПОЛЬЗУЕМ SWITCH ВМЕСТО ДИНАМИЧЕСКОЙ ИНДЕКСАЦИИ МАССИВА
     var out_pos: vec2<f32>;
     switch (vertex_index) {
         case 0u: { out_pos = vec2<f32>(-1.0, -1.0); }
@@ -33,59 +34,89 @@ fn vs_main(@builtin(vertex_index) vertex_index: u32) -> VertexOutput {
         default: { out_pos = vec2<f32>(0.0, 0.0); }
     }
     
-    // Масштабируем и позиционируем с учетом glow
-    let padding = uniforms.glow_radius;
-    let size_with_glow = uniforms.window_size + vec2<f32>(padding * 2.0);
-    let center = uniforms.window_pos + uniforms.window_size * 0.5;
-    let world_pos = out_pos * size_with_glow * 0.5 + center;
-    
+    // 🛠️ КЛЮЧЕВОЕ ИСПРАВЛЕНИЕ: Рамка должна быть БОЛЬШЕ окна, чтобы обрамлять его, а не прятаться под ним.
+    let border_scale = uniforms.model_scale.xy + vec2<f32>(uniforms.border_thickness * 3.0);
+    let local_pos = vec4<f32>(out_pos.x * border_scale.x, out_pos.y * border_scale.y, 0.001, 1.0);
+    let world_pos = local_pos + vec4<f32>(uniforms.model_pos.x, uniforms.model_pos.y, 0.0, 0.0);
+    let clip_pos = uniforms.projection * uniforms.view * world_pos;
+
     var out: VertexOutput;
-    out.position = vec4<f32>(world_pos, 0.0, 1.0);
-    
-    // UV координаты (0..1) для SDF
+    out.position = clip_pos;
     out.uv = out_pos * 0.5 + 0.5;
-    
     return out;
 }
 
-// SDF для скруглённого прямоугольника
-fn rounded_rect_sdf(p: vec2<f32>, size: vec2<f32>, radius: f32) -> f32 {
-    let q = abs(p) - size * 0.5 + radius;
+fn rounded_box_sdf(uv: vec2<f32>, size: vec2<f32>, radius: f32) -> f32 {
+    let q = abs(uv) - size + radius;
     return min(max(q.x, q.y), 0.0) + length(max(q, vec2<f32>(0.0))) - radius;
 }
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
-    // Преобразуем UV в локальные координаты окна
-    let local_pos = (in.uv - 0.5) * uniforms.window_size;
+    let centered_uv = (in.uv - 0.5) * vec2<f32>(uniforms.aspect_ratio, 1.0);
+    let half_size = vec2<f32>(uniforms.aspect_ratio, 1.0) * 0.5;
+    let radius = uniforms.corner_radius;
     
-    // SDF для окна
-    let window_dist = rounded_rect_sdf(local_pos, uniforms.window_size, uniforms.corner_radius);
+    let dist = rounded_box_sdf(centered_uv, half_size, radius);
     
-    // SDF для внутренней области (без рамки)
-    let inner_size = uniforms.window_size - vec2<f32>(uniforms.border_thickness * 2.0);
-    let inner_dist = rounded_rect_sdf(local_pos, inner_size, max(0.0, uniforms.corner_radius - uniforms.border_thickness));
-    
-    // Рамка: область между outer и inner SDF
-    let border_mask = smoothstep(0.0, 1.0, -window_dist) - smoothstep(0.0, 1.0, -inner_dist);
-    
-    // Glow: размытие за пределами окна
-    let glow_mask = smoothstep(uniforms.glow_radius, 0.0, window_dist);
-    
-    // Анимация пульсации (синусоида)
-    let pulse = 0.8 + 0.2 * sin(uniforms.time * 3.14159);
-    
-    // Финальный цвет
     var color = vec4<f32>(0.0);
+    var alpha = 0.0;
+
+    // 1. ТОНКИЙ НЕОНОВЫЙ GLOW (только снаружи)
+    let glow_dist = dist - uniforms.border_thickness;
+    if (glow_dist < uniforms.glow_radius && glow_dist > -uniforms.border_thickness) {
+        let glow_factor = 1.0 - smoothstep(0.0, uniforms.glow_radius, glow_dist);
+        color += uniforms.glow_color * glow_factor * 0.5;
+        alpha = max(alpha, glow_factor * 0.5);
+    }
+
+    // 2. ИДЕАЛЬНО ГЛАДКАЯ ТОНКАЯ РАМКА
+    if (dist < uniforms.border_thickness && dist > -0.01) {
+        let edge_smooth = smoothstep(uniforms.border_thickness, uniforms.border_thickness - 0.003, dist);
+        color += uniforms.border_color * edge_smooth;
+        alpha = max(alpha, edge_smooth);
+    }
+
+    // 3. ЭЛЕГАНТНАЯ ШАПКА (теперь это тонкий акцент сверху, а не огромный блок)
+    let header_height = 0.04; // Всего 4% высоты - стильно и минималистично
+    let top_edge = half_size.y - radius;
     
-    // Рамка
-    color += uniforms.border_color * border_mask * pulse;
-    
-    // Glow
-    color += uniforms.glow_color * glow_mask * uniforms.glow_intensity;
-    
-    // Alpha blending
-    color.a = max(border_mask, glow_mask * uniforms.glow_intensity);
-    
-    return color;
+    if (centered_uv.y > top_edge - header_height && dist < 0.0) {
+        // Мягкий градиент для шапки
+        let grad = 1.0 - (centered_uv.y - (top_edge - header_height)) / header_height * 0.4;
+        color += uniforms.header_color * grad;
+        alpha = max(alpha, 0.9);
+        
+        // 4. ИДЕАЛЬНЫЙ SDF КРЕСТИК (тонкий, сглаженный, как в macOS)
+        let btn_radius = 0.05 * uniforms.aspect_ratio;
+        let btn_center = vec2<f32>(half_size.x - 0.1 * uniforms.aspect_ratio, top_edge - header_height * 0.5);
+        let btn_dist = length(centered_uv - btn_center);
+        
+        if (btn_dist < btn_radius) {
+            // Темно-красный круг кнопки
+            color = vec4<f32>(0.8, 0.2, 0.2, 1.0);
+            alpha = 1.0;
+            
+            // Рисуем тонкий крестик через поворот координат на 45 градусов
+            let local_btn = (centered_uv - btn_center) / btn_radius; // [-1, 1]
+            let rot_x = local_btn.x * 0.7071 - local_btn.y * 0.7071;
+            let rot_y = local_btn.x * 0.7071 + local_btn.y * 0.7071;
+            
+            // Толщина линий крестика (очень тонкая, 0.04)
+            let cross_sdf = min(abs(rot_x), abs(rot_y)) - 0.04;
+            
+            // Сглаживание краев крестика
+            let cross_smooth = 1.0 - smoothstep(0.0, 0.02, cross_sdf);
+            if (cross_smooth > 0.0) {
+                color = vec4<f32>(1.0, 1.0, 1.0, 1.0); // Белый крестик
+            }
+        }
+    }
+
+    // Отбрасываем всё, что выходит за пределы скругленного угла
+    if (dist > 0.003) {
+        discard;
+    }
+
+    return vec4<f32>(color.rgb, alpha);
 }

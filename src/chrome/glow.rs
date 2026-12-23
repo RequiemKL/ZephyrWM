@@ -4,6 +4,7 @@
 
 /// Конфигурация glow-эффекта
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub struct GlowConfig {
     /// Включён ли glow
     pub enabled: bool,
@@ -28,6 +29,7 @@ impl Default for GlowConfig {
 
 /// Компонент glow-эффекта (привязан к сущности окна)
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub struct GlowEffect {
     pub config: GlowConfig,
 }
