@@ -2,6 +2,8 @@
 //!
 //! Действия, которые могут выполнять кнопки toolbar.
 
+#![allow(dead_code)]
+
 /// Действие, выполняемое при клике на элемент toolbar
 #[derive(Clone, Debug)]
 pub enum Action {

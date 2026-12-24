@@ -9,6 +9,7 @@ use std::path::PathBuf;
 pub struct Config {
     pub player: PlayerConfig,
     pub keybinds: KeybindsConfig,
+    pub window: WindowConfig,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -92,6 +93,30 @@ jump = "Space"
 crouch = "LeftCtrl"
 fly_up = "Space"
 fly_down = "LeftShift"
+
+[window.chrome]
+border_thickness = 2.0
+corner_radius = 12.0
+glow_radius = 8.0
+theme = "default"
+
+[[window.chrome.toolbars]]
+position = "top"
+size = 36
+alignment = "space-between"
+
+[[window.chrome.toolbars.items]]
+type = "text"
+content = "$WINDOW_TITLE"
+color = [1.0, 1.0, 1.0, 1.0]
+
+[[window.chrome.toolbars.items]]
+type = "sdf_button"
+shape = "circle_with_cross"
+color = [0.9, 0.2, 0.2, 1.0]
+hover_color = [1.0, 0.3, 0.3, 1.0]
+action = "close"
+tooltip = "Close window"
 "#;
         
         if let Some(parent) = path.parent() {
@@ -120,6 +145,87 @@ pub fn parse_keycode(key_str: &str) -> Option<winit::keyboard::KeyCode> {
     }
 }
 
+
+/// Конфигурация окна
+#[derive(Debug, Deserialize, Clone)]
+pub struct WindowConfig {
+    pub chrome: ChromeConfig,
+}
+
+/// Конфигурация chrome (рамка + toolbars)
+#[derive(Debug, Deserialize, Clone)]
+#[allow(dead_code)]
+pub struct ChromeConfig {
+    pub border_thickness: f32,
+    pub corner_radius: f32,
+    pub glow_radius: f32,
+    pub theme: String,
+    #[serde(default)]
+    pub toolbars: Vec<ToolbarConfig>,
+}
+
+/// Конфигурация toolbar
+#[derive(Debug, Deserialize, Clone)]
+pub struct ToolbarConfig {
+    pub position: String,
+    pub size: f32,
+    #[serde(default = "default_alignment")]
+    pub alignment: String,
+    #[serde(default)]
+    pub items: Vec<ToolbarItemConfig>,
+}
+
+fn default_alignment() -> String {
+    "start".to_string()
+}
+
+/// Конфигурация элемента toolbar
+#[derive(Debug, Deserialize, Clone)]
+#[serde(tag = "type")]
+pub enum ToolbarItemConfig {
+    #[serde(rename = "sdf_button")]
+    SdfButton {
+        shape: String,
+        color: [f32; 4],
+        hover_color: Option<[f32; 4]>,
+        action: String,
+        tooltip: Option<String>,
+        #[serde(default)]
+        offset_x: f32,
+        #[serde(default)]
+        offset_y: f32,
+        #[serde(default = "default_visible_if")]
+        visible_if: String,
+    },
+    #[serde(rename = "text")]
+    Text {
+        content: String,
+        color: Option<[f32; 4]>,
+        #[serde(default)]
+        offset_x: f32,
+        #[serde(default)]
+        offset_y: f32,
+        #[serde(default = "default_visible_if")]
+        visible_if: String,
+    },
+    #[serde(rename = "spacer")]
+    Spacer {
+        size: f32,
+    },
+    #[serde(rename = "separator")]
+    Separator {
+        color: Option<[f32; 4]>,
+        #[serde(default)]
+        offset_x: f32,
+        #[serde(default)]
+        offset_y: f32,
+    },
+}
+
+fn default_visible_if() -> String {
+    "true".to_string()
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
@@ -142,6 +248,40 @@ impl Default for Config {
                 crouch: "LeftCtrl".to_string(),
                 fly_up: "Space".to_string(),
                 fly_down: "LeftShift".to_string(),
+            },
+            window: WindowConfig {
+                chrome: ChromeConfig {
+                    border_thickness: 2.0,
+                    corner_radius: 12.0,
+                    glow_radius: 8.0,
+                    theme: "default".to_string(),
+                    toolbars: vec![
+                        ToolbarConfig {
+                            position: "top".to_string(),
+                            size: 36.0,
+                            alignment: "space-between".to_string(),
+                            items: vec![
+                                ToolbarItemConfig::Text {
+                                    content: "$WINDOW_TITLE".to_string(),
+                                    color: Some([1.0, 1.0, 1.0, 1.0]),
+                                    offset_x: 0.0,
+                                    offset_y: 0.0,
+                                    visible_if: "true".to_string(),
+                                },
+                                ToolbarItemConfig::SdfButton {
+                                    shape: "circle_with_cross".to_string(),
+                                    color: [0.9, 0.2, 0.2, 1.0],
+                                    hover_color: Some([1.0, 0.3, 0.3, 1.0]),
+                                    action: "close".to_string(),
+                                    tooltip: Some("Close window".to_string()),
+                                    offset_x: 0.0,
+                                    offset_y: 0.0,
+                                    visible_if: "true".to_string(),
+                                },
+                            ],
+                        },
+                    ],
+                },
             },
         }
     }

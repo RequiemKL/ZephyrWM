@@ -5,19 +5,40 @@ use winit::window::Window;
 /// Данные для отрисовки окна, приходящие из ECS и Камеры.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct ToolbarItemUniform {
+    pub position: [f32; 4],                  // 16 байт
+    pub size: [f32; 4],                      // 16 байт
+    pub color: [f32; 4],                     // 16 байт
+    pub item_type_and_shape: [f32; 4],       // 16 байт [item_type, shape, 0.0, 0.0]
+} // ИТОГО: 64 байта (кратно 16)
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct ToolbarUniform {
+    pub position: [f32; 4],                  // 16 байт
+    pub size: [f32; 4],                      // 16 байт
+    pub background_color: [f32; 4],          // 16 байт
+    pub visible_and_pad: [f32; 4],           // 16 байт [visible, 0.0, 0.0, 0.0]
+} // ИТОГО: 64 байта (кратно 16)
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct ChromeUniforms {
-    pub model_pos: [f32; 4],             // 16 байт
-    pub model_scale: [f32; 4],           // 16 байт
-    pub border_thickness: f32,           // 4 байта
-    pub corner_radius: f32,              // 4 байта
-    pub glow_radius: f32,                // 4 байта
-    pub aspect_ratio: f32,               // 4 байта (КРИТИЧНО для идеальных кругов/скруглений)
-    pub border_color: [f32; 4],          // 16 байт
-    pub header_color: [f32; 4],          // 16 байт
-    pub glow_color: [f32; 4],            // 16 байт
-    pub view: [[f32; 4]; 4],             // 64 байта
-    pub projection: [[f32; 4]; 4],       // 64 байта
-} // ИТОГО: 16+16+16+16+16+16+64+64 = 224 байта. 224 % 16 == 0. ИДЕАЛЬНО. // ИТОГО: РОВНО 208 БАЙТ. 208 % 16 == 0. ИДЕАЛЬНО. // Итого: 192 байта (идеальное выравнивание) // Итого: 16 + 16 + 4 + 12 + 16 + 64 + 64 = 192 байта // Итого: 176 байт (кратно 16)
+    pub model_pos: [f32; 4],                     // 16 байт
+    pub model_scale: [f32; 4],                   // 16 байт
+    pub border_thickness: f32,                   // 4 байта
+    pub corner_radius: f32,                      // 4 байта
+    pub glow_radius: f32,                        // 4 байта
+    pub aspect_ratio: f32,                       // 4 байта (Итого блок: 16 байт)
+    pub border_color: [f32; 4],                  // 16 байт
+    pub header_color: [f32; 4],                  // 16 байт
+    pub glow_color: [f32; 4],                    // 16 байт
+    pub view: [[f32; 4]; 4],                     // 64 байта
+    pub projection: [[f32; 4]; 4],               // 64 байта
+    pub toolbar: ToolbarUniform,                 // 64 байта
+    pub toolbar_items: [ToolbarItemUniform; 16], // 1024 байта (16 * 64)
+    pub toolbar_items_count_and_pad: [f32; 4],   // 16 байт [count, 0.0, 0.0, 0.0]
+} // ИТОГО: 16+16+16+16+16+16+64+64+64+1024+16 = 1312 байт. 1312 % 16 == 0. ИДЕАЛЬНО. // ИТОГО: 16+16+16+16+16+16+64+64+64+1024+16 = 1312 байт. 1312 % 16 == 0. ИДЕАЛЬНО. // Итого: 16+16+16+16+16+16+64+64+32+512+4+12 = 768 байт (кратно 16) // ИТОГО: 16+16+16+16+16+16+64+64 = 224 байта. 224 % 16 == 0. ИДЕАЛЬНО. // ИТОГО: РОВНО 208 БАЙТ. 208 % 16 == 0. ИДЕАЛЬНО. // Итого: 192 байта (идеальное выравнивание) // Итого: 16 + 16 + 4 + 12 + 16 + 64 + 64 = 192 байта // Итого: 176 байт (кратно 16)
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]

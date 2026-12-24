@@ -1,9 +1,18 @@
 [package]
+default-run = "zephyrwm"
 name = "zephyrwm"
 version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+# Прямой Vulkan API для импорта DMA-BUF
+ash = "0.38"
+ash-window = "0.13"
+raw-window-handle = "0.6"
+# Z-Bridge dependencies
+nix = { version = "0.28", features = ["socket", "uio", "fs"] }
+memmap2 = "0.9"
+libc = "0.2"
 bytemuck = { version = "1.25.2", features = ["derive"] }
 dirs = "7.0.0"
 env_logger = "0.11.13"
@@ -14,3 +23,4 @@ serde = { version = "1.0.230", features = ["derive"] }
 toml = "1.2.3"
 wgpu = "22"
 winit = "0.30.13"
+

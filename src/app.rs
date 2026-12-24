@@ -1,8 +1,10 @@
 use crate::chrome::{BorderConfig, GlowConfig, WindowBorder, GlowEffect};
+#[allow(unused_imports)]
+use crate::toolbar::Toolbar;
 use crate::components::{Transform, WindowSurface};
 use crate::config::{parse_keycode, Config};
 use crate::player::{InteractionMode, MovementMode, Player};
-use crate::renderer::{ChromeUniforms, Renderer, WindowUniforms};
+use crate::renderer::{ChromeUniforms, Renderer, ToolbarItemUniform, ToolbarUniform, WindowUniforms};
 use hecs::World;
 use log::info;
 use std::sync::Arc;
@@ -47,6 +49,99 @@ impl App {
     }
 }
 
+
+/// Вычисляет layout toolbar для рендеринга
+
+/// Вычисляет layout toolbar для рендеринга (ВСЕ массивы строго [f32; 4] для 16-байтного выравнивания)
+
+/// Вычисляет layout toolbar для рендеринга (ВСЕ массивы строго [f32; 4] для 16-байтного выравнивания)
+fn compute_toolbar_layout(toolbar: &crate::toolbar::Toolbar, aspect: f32) -> (ToolbarUniform, [ToolbarItemUniform; 16], f32) {
+    let mut toolbar_uniform = ToolbarUniform {
+        position: [0.0; 4],
+        size: [0.0; 4],
+        background_color: toolbar.style.background_color,
+        visible_and_pad: [if toolbar.visible { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0],
+    };
+    
+    let toolbar_size_uv = toolbar.size / 720.0;
+    
+    match toolbar.position {
+        crate::toolbar::ToolbarPosition::Top => {
+            toolbar_uniform.position = [0.0, 1.0 - toolbar_size_uv, 0.0, 0.0];
+            toolbar_uniform.size = [1.0, toolbar_size_uv, 0.0, 0.0];
+        }
+        crate::toolbar::ToolbarPosition::Bottom => {
+            toolbar_uniform.position = [0.0, 0.0, 0.0, 0.0];
+            toolbar_uniform.size = [1.0, toolbar_size_uv, 0.0, 0.0];
+        }
+        crate::toolbar::ToolbarPosition::Left => {
+            toolbar_uniform.position = [0.0, 0.0, 0.0, 0.0];
+            toolbar_uniform.size = [toolbar_size_uv * aspect, 1.0, 0.0, 0.0];
+        }
+        crate::toolbar::ToolbarPosition::Right => {
+            toolbar_uniform.position = [1.0 - toolbar_size_uv * aspect, 0.0, 0.0, 0.0];
+            toolbar_uniform.size = [toolbar_size_uv * aspect, 1.0, 0.0, 0.0];
+        }
+    }
+    
+    let mut items = [ToolbarItemUniform {
+        position: [0.0; 4],
+        size: [0.0; 4],
+        color: [0.0; 4],
+        item_type_and_shape: [0.0; 4],
+    }; 16];
+    
+    let mut items_count = 0;
+    let mut cur_x = 0.0;
+    let button_size = toolbar_size_uv;
+    
+    for item in &toolbar.items {
+        if items_count >= 16 { break; }
+        
+        match item {
+            crate::toolbar::ToolbarItem::SdfButton { shape, color, action: _, offset_x, offset_y, .. } => {
+                let offset_x = *offset_x;
+                let offset_y = *offset_y;
+                let shape_val = match shape.as_str() {
+                    "circle_with_cross" => 0.0,
+                    "circle" => 1.0,
+                    "square" => 2.0,
+                    _ => 0.0,
+                };
+                
+                items[items_count] = ToolbarItemUniform {
+                    position: [cur_x + offset_x, offset_y, 0.0, 0.0],
+                    size: [button_size * aspect * 0.8, button_size * 0.8, 0.0, 0.0],
+                    color: *color,
+                    item_type_and_shape: [0.0, shape_val, 0.0, 0.0],
+                };
+                items_count += 1;
+                cur_x += button_size * aspect + 0.01;
+            }
+            crate::toolbar::ToolbarItem::Spacer { size } => {
+                cur_x += size / 720.0;
+            }
+            crate::toolbar::ToolbarItem::Separator { color, offset_x, offset_y } => {
+                let offset_x = *offset_x;
+                let offset_y = *offset_y;
+                items[items_count] = ToolbarItemUniform {
+                    position: [cur_x + offset_x, offset_y, 0.0, 0.0],
+                    size: [0.002 * aspect, toolbar_size_uv, 0.0, 0.0],
+                    color: color.unwrap_or([0.5, 0.5, 0.5, 1.0]),
+                    item_type_and_shape: [3.0, 0.0, 0.0, 0.0],
+                };
+                items_count += 1;
+                cur_x += 0.002 * aspect + 0.01;
+            }
+            crate::toolbar::ToolbarItem::Text { .. } => {
+                // Пока пропускаем текст
+            }
+        }
+    }
+    
+    (toolbar_uniform, items, items_count as f32)
+}
+
 impl ApplicationHandler for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_none() {
@@ -80,7 +175,16 @@ impl ApplicationHandler for App {
                 radius: 0.2,
             });
             
-            let entity = self.world.spawn((transform.clone(), surface.clone(), border, glow));
+            // 🆕 Создаём toolbars из конфига
+            let toolbars: Vec<Toolbar> = self.config.window.chrome.toolbars
+                .clone()
+                .into_iter()
+                .map(Toolbar::from)
+                .collect();
+            
+            log::info!("🎛️ Создано {} toolbar(s) для окна", toolbars.len());
+            
+            let entity = self.world.spawn((transform.clone(), surface.clone(), border, glow, toolbars));
             self.test_window_entity = Some(entity);
             
             info!("📦 Создано первое 3D-окно в ECS: {:?}", entity);
@@ -198,7 +302,7 @@ impl ApplicationHandler for App {
                     let delta_time = self.player.update_delta_time();
                     self.player.update_physics(delta_time);
 
-                    if let Ok((transform, surface, border, _glow)) = self.world.query_one_mut::<(&Transform, &WindowSurface, &mut WindowBorder, &GlowEffect)>(entity) {
+                    if let Ok((transform, surface, border, _glow, toolbars)) = self.world.query_one_mut::<(&Transform, &WindowSurface, &mut WindowBorder, &GlowEffect, &Vec<crate::toolbar::Toolbar>)>(entity) {
                         let size = window.inner_size();
                         let aspect = size.width as f32 / size.height as f32;
                         let projection = self.player.projection_matrix(aspect);
@@ -217,18 +321,38 @@ impl ApplicationHandler for App {
                         let size = window.inner_size();
                         let aspect = size.width as f32 / size.height as f32;
                         
+                        // 🆕 Вычисляем toolbar layout из ECS
+                                                let (toolbar_uniform, toolbar_items, toolbar_items_count) = if !toolbars.is_empty() {
+                            compute_toolbar_layout(&toolbars[0], aspect)
+                        } else {
+                            (ToolbarUniform {
+                                position: [0.0; 4],
+                                size: [0.0; 4],
+                                background_color: [0.0; 4],
+                                visible_and_pad: [0.0; 4],
+                            }, [ToolbarItemUniform {
+                                position: [0.0; 4],
+                                size: [0.0; 4],
+                                color: [0.0; 4],
+                                item_type_and_shape: [0.0; 4],
+                            }; 16], 0.0)
+                        };
+                        
                         let chrome_uniforms = ChromeUniforms {
                             model_pos: [transform.position[0], transform.position[1], 0.0, 0.0],
                             model_scale: [surface.width as f32, surface.height as f32, 0.0, 0.0],
-                            border_thickness: 0.008,     // Очень тонкая, элегантная рамка
-                            corner_radius: 0.06,         // Мягкие скругления
-                            glow_radius: 0.04,           // Компактное свечение
-                            aspect_ratio: aspect,        
-                            border_color: [0.5, 0.6, 0.9, 1.0],  // Светлый неон
-                            header_color: [0.1, 0.1, 0.15, 0.9], // Глубокий темный цвет для шапки
-                            glow_color: [0.4, 0.5, 1.0, 1.0],    
+                            border_thickness: 0.008,
+                            corner_radius: 0.06,
+                            glow_radius: 0.04,
+                            aspect_ratio: aspect,
+                            border_color: [0.5, 0.6, 0.9, 1.0],
+                            header_color: [0.1, 0.1, 0.15, 0.9],
+                            glow_color: [0.4, 0.5, 1.0, 1.0],
                             view: self.player.camera.view_matrix().cols,
                             projection: projection.cols,
+                            toolbar: toolbar_uniform,
+                            toolbar_items,
+                            toolbar_items_count_and_pad: [toolbar_items_count, 0.0, 0.0, 0.0],
                         };
                         renderer.update_chrome_uniforms(chrome_uniforms);
                     }

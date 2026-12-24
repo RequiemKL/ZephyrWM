@@ -1,4 +1,18 @@
-// Premium Chrome Shader v2: Correct scaling, elegant header, perfect SDF cross
+// Premium Chrome Shader v5: TRUE BULLETPROOF (All tails are vec4<f32>)
+struct ToolbarItemUniform {
+    position: vec4<f32>,
+    size: vec4<f32>,
+    color: vec4<f32>,
+    item_type_and_shape: vec4<f32>, // .x = item_type, .y = shape
+}
+
+struct ToolbarUniform {
+    position: vec4<f32>,
+    size: vec4<f32>,
+    background_color: vec4<f32>,
+    visible_and_pad: vec4<f32>, // .x = visible
+}
+
 struct ChromeUniforms {
     model_pos: vec4<f32>,
     model_scale: vec4<f32>,
@@ -11,6 +25,9 @@ struct ChromeUniforms {
     glow_color: vec4<f32>,
     view: mat4x4<f32>,
     projection: mat4x4<f32>,
+    toolbar: ToolbarUniform,
+    toolbar_items: array<ToolbarItemUniform, 16>,
+    toolbar_items_count_and_pad: vec4<f32>, // .x = count
 }
 
 @group(0) @binding(0)
@@ -34,7 +51,6 @@ fn vs_main(@builtin(vertex_index) vertex_index: u32) -> VertexOutput {
         default: { out_pos = vec2<f32>(0.0, 0.0); }
     }
     
-    // 🛠️ КЛЮЧЕВОЕ ИСПРАВЛЕНИЕ: Рамка должна быть БОЛЬШЕ окна, чтобы обрамлять его, а не прятаться под ним.
     let border_scale = uniforms.model_scale.xy + vec2<f32>(uniforms.border_thickness * 3.0);
     let local_pos = vec4<f32>(out_pos.x * border_scale.x, out_pos.y * border_scale.y, 0.001, 1.0);
     let world_pos = local_pos + vec4<f32>(uniforms.model_pos.x, uniforms.model_pos.y, 0.0, 0.0);
@@ -51,6 +67,18 @@ fn rounded_box_sdf(uv: vec2<f32>, size: vec2<f32>, radius: f32) -> f32 {
     return min(max(q.x, q.y), 0.0) + length(max(q, vec2<f32>(0.0))) - radius;
 }
 
+fn circle_sdf(uv: vec2<f32>, center: vec2<f32>, radius: f32) -> f32 {
+    return length(uv - center) - radius;
+}
+
+fn cross_sdf(uv: vec2<f32>, center: vec2<f32>, size: f32, thickness: f32) -> f32 {
+    let local = uv - center;
+    let rot_x = local.x * 0.7071 - local.y * 0.7071;
+    let rot_y = local.x * 0.7071 + local.y * 0.7071;
+    let cross_dist = min(abs(rot_x), abs(rot_y)) - thickness;
+    return max(cross_dist, length(local) - size);
+}
+
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let centered_uv = (in.uv - 0.5) * vec2<f32>(uniforms.aspect_ratio, 1.0);
@@ -62,7 +90,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     var color = vec4<f32>(0.0);
     var alpha = 0.0;
 
-    // 1. ТОНКИЙ НЕОНОВЫЙ GLOW (только снаружи)
+    // 1. GLOW
     let glow_dist = dist - uniforms.border_thickness;
     if (glow_dist < uniforms.glow_radius && glow_dist > -uniforms.border_thickness) {
         let glow_factor = 1.0 - smoothstep(0.0, uniforms.glow_radius, glow_dist);
@@ -70,50 +98,72 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         alpha = max(alpha, glow_factor * 0.5);
     }
 
-    // 2. ИДЕАЛЬНО ГЛАДКАЯ ТОНКАЯ РАМКА
+    // 2. РАМКА
     if (dist < uniforms.border_thickness && dist > -0.01) {
         let edge_smooth = smoothstep(uniforms.border_thickness, uniforms.border_thickness - 0.003, dist);
         color += uniforms.border_color * edge_smooth;
         alpha = max(alpha, edge_smooth);
     }
 
-    // 3. ЭЛЕГАНТНАЯ ШАПКА (теперь это тонкий акцент сверху, а не огромный блок)
-    let header_height = 0.04; // Всего 4% высоты - стильно и минималистично
-    let top_edge = half_size.y - radius;
-    
-    if (centered_uv.y > top_edge - header_height && dist < 0.0) {
-        // Мягкий градиент для шапки
-        let grad = 1.0 - (centered_uv.y - (top_edge - header_height)) / header_height * 0.4;
-        color += uniforms.header_color * grad;
-        alpha = max(alpha, 0.9);
+    // 3. TOOLBAR ФОН
+    if (uniforms.toolbar.visible_and_pad.x > 0.5) {
+        let toolbar_pos = uniforms.toolbar.position.xy;
+        let toolbar_size = uniforms.toolbar.size.xy;
+        let toolbar_uv = (in.uv - toolbar_pos) / toolbar_size;
         
-        // 4. ИДЕАЛЬНЫЙ SDF КРЕСТИК (тонкий, сглаженный, как в macOS)
-        let btn_radius = 0.05 * uniforms.aspect_ratio;
-        let btn_center = vec2<f32>(half_size.x - 0.1 * uniforms.aspect_ratio, top_edge - header_height * 0.5);
-        let btn_dist = length(centered_uv - btn_center);
+        if (toolbar_uv.x >= 0.0 && toolbar_uv.x <= 1.0 && toolbar_uv.y >= 0.0 && toolbar_uv.y <= 1.0) {
+            color += uniforms.toolbar.background_color;
+            alpha = max(alpha, uniforms.toolbar.background_color.a);
+        }
+    }
+
+    // 4. TOOLBAR ITEMS
+    if (uniforms.toolbar.visible_and_pad.x > 0.5) {
+        let items_count = i32(uniforms.toolbar_items_count_and_pad.x);
+        let toolbar_pos = uniforms.toolbar.position.xy;
+        let toolbar_size = uniforms.toolbar.size.xy;
         
-        if (btn_dist < btn_radius) {
-            // Темно-красный круг кнопки
-            color = vec4<f32>(0.8, 0.2, 0.2, 1.0);
-            alpha = 1.0;
+        for (var i = 0; i < 16; i = i + 1) {
+            if (i >= items_count) { break; }
             
-            // Рисуем тонкий крестик через поворот координат на 45 градусов
-            let local_btn = (centered_uv - btn_center) / btn_radius; // [-1, 1]
-            let rot_x = local_btn.x * 0.7071 - local_btn.y * 0.7071;
-            let rot_y = local_btn.x * 0.7071 + local_btn.y * 0.7071;
+            let item = uniforms.toolbar_items[i];
+            let item_pos = toolbar_pos + item.position.xy * toolbar_size;
+            let item_size = item.size.xy;
+            let item_uv = (in.uv - item_pos) / item_size;
             
-            // Толщина линий крестика (очень тонкая, 0.04)
-            let cross_sdf = min(abs(rot_x), abs(rot_y)) - 0.04;
-            
-            // Сглаживание краев крестика
-            let cross_smooth = 1.0 - smoothstep(0.0, 0.02, cross_sdf);
-            if (cross_smooth > 0.0) {
-                color = vec4<f32>(1.0, 1.0, 1.0, 1.0); // Белый крестик
+            if (item_uv.x >= 0.0 && item_uv.x <= 1.0 && item_uv.y >= 0.0 && item_uv.y <= 1.0) {
+                let item_type = i32(item.item_type_and_shape.x);
+                let shape = i32(item.item_type_and_shape.y);
+                let center = vec2<f32>(0.5, 0.5);
+                
+                if (item_type == 0) { // SDF_BUTTON
+                    if (shape == 0) { // cross_only (без круга)
+                        // Рисуем только крестик, оптимизированный под размер toolbar
+                        if (cross_sdf(item_uv, center, 0.35, 0.04) < 0.0) {
+                            color = item.color;
+                            alpha = 1.0;
+                        }
+                    } else if (shape == 1) { // circle
+                        if (circle_sdf(item_uv, center, 0.4) < 0.0) {
+                            color = item.color;
+                            alpha = 1.0;
+                        }
+                    } else if (shape == 2) { // square
+                        if (rounded_box_sdf(item_uv - center, vec2<f32>(0.8, 0.8), 0.0) < 0.0) {
+                            color = item.color;
+                            alpha = 1.0;
+                        }
+                    }
+                } else if (item_type == 3) { // SEPARATOR
+                    if (abs(item_uv.x - 0.5) < 0.02) {
+                        color = item.color;
+                        alpha = 1.0;
+                    }
+                }
             }
         }
     }
 
-    // Отбрасываем всё, что выходит за пределы скругленного угла
     if (dist > 0.003) {
         discard;
     }

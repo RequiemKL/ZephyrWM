@@ -2,7 +2,9 @@
 //!
 //! Элементы панели инструментов.
 
-use super::action::Action;
+#![allow(dead_code)]
+
+use crate::config::{ToolbarConfig, ToolbarItemConfig};
 
 /// Позиция toolbar относительно окна
 #[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
@@ -159,7 +161,7 @@ fn evaluate_condition(condition: &str, context: &ToolbarContext) -> bool {
         let parts: Vec<&str> = condition.split("==").collect();
         if parts.len() == 2 {
             let var = parts[0].trim();
-            let value = parts[1].trim().trim_matches(''');
+            let value = parts[1].trim().trim_matches('\'');
             
             let actual_value = match var {
                 "$WINDOW_TITLE" => &context.window_title,
@@ -175,4 +177,61 @@ fn evaluate_condition(condition: &str, context: &ToolbarContext) -> bool {
     }
     
     false
+}
+
+
+// ============================================
+// Конвертация из конфига в ECS компоненты
+// ============================================
+
+impl From<ToolbarConfig> for Toolbar {
+    fn from(config: ToolbarConfig) -> Self {
+        let position = match config.position.to_lowercase().as_str() {
+            "top" => ToolbarPosition::Top,
+            "bottom" => ToolbarPosition::Bottom,
+            "left" => ToolbarPosition::Left,
+            "right" => ToolbarPosition::Right,
+            _ => ToolbarPosition::Top,
+        };
+        
+        let alignment = match config.alignment.to_lowercase().as_str() {
+            "start" => ToolbarAlignment::Start,
+            "center" => ToolbarAlignment::Center,
+            "end" => ToolbarAlignment::End,
+            "space-between" => ToolbarAlignment::SpaceBetween,
+            _ => ToolbarAlignment::Start,
+        };
+        
+        let items = config.items.into_iter().map(ToolbarItem::from).collect();
+        
+        Self {
+            position,
+            size: config.size,
+            alignment,
+            items,
+            style: ToolbarStyle::default(),
+            visible: true,
+        }
+    }
+}
+
+impl From<ToolbarItemConfig> for ToolbarItem {
+    fn from(config: ToolbarItemConfig) -> Self {
+        match config {
+            ToolbarItemConfig::SdfButton {
+                shape, color, hover_color, action, tooltip, offset_x, offset_y, visible_if,
+            } => ToolbarItem::SdfButton {
+                shape, color, hover_color, action, tooltip, offset_x, offset_y, visible_if,
+            },
+            ToolbarItemConfig::Text {
+                content, color, offset_x, offset_y, visible_if,
+            } => ToolbarItem::Text {
+                content, color, offset_x, offset_y, visible_if,
+            },
+            ToolbarItemConfig::Spacer { size } => ToolbarItem::Spacer { size },
+            ToolbarItemConfig::Separator { color, offset_x, offset_y } => {
+                ToolbarItem::Separator { color, offset_x, offset_y }
+            }
+        }
+    }
 }

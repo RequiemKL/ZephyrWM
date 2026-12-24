@@ -1,0 +1,29 @@
+warning: Cargo.toml: file `/home/requiem/projects/ZephyrWM/tests/zbridge_test_client.rs` found to be present in multiple build targets:
+  * `bin` target `zbridge_test_client`
+  * `integration-test` target `zbridge_test_client`
+warning: `zephyrwm` (manifest) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.06s
+     Running `target/debug/zephyrwm`
+[2026-12-24T11:34:14Z INFO  zephyrwm] 🌬️ ZephyrWM: Ядро инициализировано!
+[2026-12-24T11:34:14Z INFO  zephyrwm] 🚀 Добро пожаловать в третье измерение (ось Z).
+[2026-12-24T11:34:14Z WARN  zephyrwm::config] ⚠️ Ошибка парсинга конфига: TOML parse error at line 1, column 1
+      |
+    1 | [player]
+      | ^
+    missing field `window`
+    
+[2026-12-24T11:34:14Z INFO  zephyrwm::app] 🚶 Стартовый режим: Walking (строгая ходьба по полу, Space для прыжка)
+[2026-12-24T11:34:14Z INFO  zephyrwm::app] 🎮 Нажми 'V' для полёта, 'Tab' для обычного курсора
+[2026-12-24T11:34:14Z INFO  zephyrwm::app] 🪟 Окно ZephyrWM создано!
+[2026-12-24T11:34:14Z INFO  zephyrwm::app] 🎛️ Создано 1 toolbar(s) для окна
+[2026-12-24T11:34:14Z INFO  zephyrwm::app] 📦 Создано первое 3D-окно в ECS: 0v1
+[2026-12-24T11:34:14Z INFO  zephyrwm::renderer] 🎨 Инициализация графического пайплайна...
+[2026-12-24T11:34:14Z WARN  wgpu_hal::vulkan::conv] Unrecognized present mode 1000361000
+[2026-12-24T11:34:14Z WARN  wgpu_hal::vulkan::conv] Unrecognized present mode 1000361000
+[2026-12-24T11:34:14Z WARN  wgpu_hal::vulkan::conv] Unrecognized present mode 1000361000
+[2026-12-24T11:34:14Z INFO  zephyrwm::renderer] 🔧 Render Pipeline создан
+[2026-12-24T11:34:14Z INFO  zephyrwm::renderer] 🎨 Chrome Pipeline создан
+[2026-12-24T11:34:14Z WARN  wgpu_hal::vulkan::conv] Unrecognized present mode 1000361000
+[2026-12-24T11:34:14Z WARN  wgpu_hal::vulkan::conv] Unrecognized present mode 1000361000
+[2026-12-24T11:34:17Z INFO  zephyrwm::app] 🖱️ Режим: Pointer (обычный курсор)
+[2026-12-24T11:35:27Z INFO  zephyrwm::app] 👋 Завершение работы ZephyrWM... До встречи в Z-пространстве!

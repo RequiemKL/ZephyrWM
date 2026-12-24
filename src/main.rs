@@ -8,8 +8,9 @@ mod renderer;
 mod math;
 mod player;
 mod chrome;
-mod toolbar;  // 🆕 Кастомизируемые панели инструментов  // 🆕 Визуальная оболочка окон (рамка + glow)
-mod config; // 🆕 Игрок — камера + настройки + будущая моделька
+mod toolbar;
+mod zbridge;
+mod config;
 
 use app::App;
 use log::info;
@@ -23,6 +24,151 @@ fn main() {
 
     info!("🌬️ ZephyrWM: Ядро инициализировано!");
     info!("🚀 Добро пожаловать в третье измерение (ось Z).");
+    // 🆕 Проверяем поддержку прямого импорта DMA-BUF
+    let dmabuf_supported = crate::zbridge::dmabuf_import::check_dmabuf_support();
+    if dmabuf_supported {
+        info!("🚀 Прямой импорт DMA-BUF доступен — будет использоваться нулевое копирование");
+    } else {
+        info!("⚠️ Прямой импорт недоступен — будет использоваться fallback (mmap + copy)");
+    }
+
+
+    // 🆕 Запускаем Z-Bridge сервер в отдельном потоке
+    std::thread::spawn(|| {
+        match crate::zbridge::ZBridgeServer::new() {
+            Ok(server) => {
+                log::info!("🌉 Z-Bridge сервер запущен и готов принимать подключения на ./zephyrwm.sock");
+                
+                loop {
+                    match server.accept() {
+                        Ok(mut stream) => {
+                            log::info!("🔌 Новое подключение принято, читаем сообщения...");
+                            
+                            loop {
+                                match crate::zbridge::protocol::recv_message_with_fd(&mut stream) {
+                                    Ok(msg) => {
+                                        let msg_type = match msg.header.msg_type {
+                                            1 => "Connect",
+                                            2 => "Buffer",
+                                            3 => "MouseEvent",
+                                            4 => "KeyEvent",
+                                            5 => "Disconnect",
+                                            _ => "Unknown",
+                                        };
+                                        
+                                        log::info!(
+                                            "📨 Получено сообщение: type={}, size={}x{}, format={}, dma_fd={:?}",
+                                            msg_type,
+                                            msg.header.width,
+                                            msg.header.height,
+                                            msg.header.format,
+                                            msg.dma_buf_fd
+                                        );
+                                        
+                                        // Если это Buffer с dma_fd — маппим и читаем
+                                        if msg.header.msg_type == 2 {
+                                            if let Some(fd) = msg.dma_buf_fd {
+                                                let width = msg.header.width as u32;
+                                                let height = msg.header.height as u32;
+                                                let size = (width * height * 4) as usize;
+                                                
+                                                log::info!("🗺️ Маппим DMA-BUF fd={} в память ({} байт)...", fd, size);
+                                                
+                                                // Маппим fd в память
+                                                let mmap = unsafe {
+                                                    libc::mmap(
+                                                        std::ptr::null_mut(),
+                                                        size,
+                                                        libc::PROT_READ,
+                                                        libc::MAP_SHARED,
+                                                        fd,
+                                                        0,
+                                                    )
+                                                };
+                                                
+                                                if mmap == libc::MAP_FAILED {
+                                                    log::error!("❌ Не удалось замапить DMA-BUF");
+                                                } else {
+                                                    log::info!("✅ DMA-BUF замаплен успешно");
+                                                    
+                                                    // Читаем первые несколько пикселей для проверки
+                                                    let pixels = unsafe {
+                                                        std::slice::from_raw_parts(mmap as *const u8, size.min(16))
+                                                    };
+                                                    
+                                                    log::info!("🔍 Первые 4 пикселя (RGBA):");
+                                                    for i in 0..4 {
+                                                        let idx = i * 4;
+                                                        log::info!(
+                                                            "  Пиксель {}: R={}, G={}, B={}, A={}",
+                                                            i,
+                                                            pixels[idx],
+                                                            pixels[idx + 1],
+                                                            pixels[idx + 2],
+                                                            pixels[idx + 3]
+                                                        );
+                                                    }
+                                                    
+                                                    // Проверяем последний пиксель
+                                                    if size >= 4 {
+                                                        let last_idx = size - 4;
+                                                        let last_pixels = unsafe {
+                                                            std::slice::from_raw_parts(
+                                                                (mmap as *const u8).add(last_idx),
+                                                                4
+                                                            )
+                                                        };
+                                                        log::info!(
+                                                            "🔍 Последний пиксель: R={}, G={}, B={}, A={}",
+                                                            last_pixels[0],
+                                                            last_pixels[1],
+                                                            last_pixels[2],
+                                                            last_pixels[3]
+                                                        );
+                                                    }
+                                                    
+                                                    // Размаппиваем
+                                                    unsafe {
+                                                        libc::munmap(mmap, size);
+                                                    }
+                                                    log::info!("✅ DMA-BUF размаплен");
+                                                }
+                                                
+                                                // Закрываем fd
+                                                unsafe {
+                                                    libc::close(fd);
+                                                }
+                                            }
+                                        }
+                                        
+                                        if msg.header.msg_type == 5 {
+                                            log::info!("👋 Клиент отключился");
+                                            break;
+                                        }
+                                    }
+                                    Err(e) => {
+                                        if e.kind() == std::io::ErrorKind::UnexpectedEof {
+                                            log::info!("👋 Клиент закрыл соединение");
+                                        } else {
+                                            log::error!("❌ Ошибка чтения сообщения: {}", e);
+                                        }
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            log::error!("❌ Ошибка accept: {}", e);
+                            break;
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                log::error!("❌ Не удалось запустить Z-Bridge сервер: {}", e);
+            }
+        }
+    });
 
     let event_loop = EventLoop::new().unwrap();
     let mut app = App::new();
