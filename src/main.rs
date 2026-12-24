@@ -24,12 +24,15 @@ fn main() {
 
     info!("🌬️ ZephyrWM: Ядро инициализировано!");
     info!("🚀 Добро пожаловать в третье измерение (ось Z).");
-    // 🆕 Проверяем поддержку прямого импорта DMA-BUF
-    let dmabuf_supported = crate::zbridge::dmabuf_import::check_dmabuf_support();
-    if dmabuf_supported {
-        info!("🚀 Прямой импорт DMA-BUF доступен — будет использоваться нулевое копирование");
+    // 🆕 Инициализируем Vulkan импортер DMA-BUF
+    if crate::zbridge::dmabuf_import::check_dmabuf_support() {
+        if crate::zbridge::dmabuf_import::init_importer() {
+            info!("🚀 Vulkan импортер DMA-BUF готов к работе (нулевое копирование)");
+        } else {
+            warn!("⚠️ Не удалось инициализировать импортер");
+        }
     } else {
-        info!("⚠️ Прямой импорт недоступен — будет использоваться fallback (mmap + copy)");
+        warn!("⚠️ Прямой импорт DMA-BUF не поддерживается");
     }
 
 
