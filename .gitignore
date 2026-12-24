@@ -1,1 +1,31 @@
 /target
+
+# Rust
+/target/
+**/*.rs.bk
+Cargo.lock
+
+# Python (скрипты генерации/фиксов, которые не являются частью проекта)
+*.py
+!build.py
+!configure.py
+
+# Временные файлы и логи
+*.log
+*.sock
+zephyrwm.sock
+/tmp/zephyrwm.sock
+*.bak
+*.swp
+*.swo
+*~
+
+# IDE и редакторы
+.idea/
+.vscode/
+*.sublime-workspace
+*.sublime-project
+
+# OS
+.DS_Store
+Thumbs.db
