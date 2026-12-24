@@ -1,4 +1,4 @@
-//! # Прямой импорт DMA-BUF через Vulkan
+//! # Прямой импорт DMA-BUF через Vulkan (Pure Ash)
 //!
 //! Использует VK_EXT_external_memory_dma_buf для нулевого копирования.
 
@@ -13,9 +13,7 @@ use ash::vk;
 /// Глобальный импортер (singleton)
 static IMPORTER: Mutex<Option<DmaBufImporter>> = Mutex::new(None);
 
-/// Vulkan импортер DMA-BUF
 pub struct DmaBufImporter {
-    pub entry: ash::Entry,
     pub instance: ash::Instance,
     pub physical_device: vk::PhysicalDevice,
     pub device: ash::Device,
@@ -111,7 +109,6 @@ impl DmaBufImporter {
         info!("✅ DmaBufImporter создан успешно");
         
         Ok(Self {
-            entry,
             instance,
             physical_device,
             device,
@@ -131,15 +128,15 @@ impl DmaBufImporter {
             .array_layers(1)
             .samples(vk::SampleCountFlags::TYPE_1)
             .tiling(vk::ImageTiling::OPTIMAL)
-            .usage(vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST)
+            .usage(vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_SRC)
             .sharing_mode(vk::SharingMode::EXCLUSIVE)
             .initial_layout(vk::ImageLayout::UNDEFINED);
         
-        let image = self.device.create_image(&image_create_info, None)
+        let image = unsafe { self.device.create_image(&image_create_info, None) }
             .map_err(|e| format!("Не удалось создать image: {}", e))?;
         
-        let mem_requirements = self.device.get_image_memory_requirements(image);
-        let mem_properties = self.instance.get_physical_device_memory_properties(self.physical_device);
+        let mem_requirements = unsafe { self.device.get_image_memory_requirements(image) };
+        let mem_properties = unsafe { self.instance.get_physical_device_memory_properties(self.physical_device) };
         
         let mut memory_type_index = None;
         for i in 0..mem_properties.memory_type_count {
@@ -152,7 +149,6 @@ impl DmaBufImporter {
         let memory_type_index = memory_type_index
             .ok_or_else(|| "Не найден подходящий тип памяти".to_string())?;
         
-        // Создаем структуры для push_next вручную, чтобы избежать проблем с borrow checker
         let mut import_fd_info = vk::ImportMemoryFdInfoKHR::default()
             .handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT)
             .fd(fd);
@@ -161,19 +157,18 @@ impl DmaBufImporter {
             .allocation_size(mem_requirements.size)
             .memory_type_index(memory_type_index);
         
-        // SAFETY: push_next требует, чтобы переданная структура жила дольше, чем memory_allocate_info.
-        // Мы передаем ссылку на import_fd_info, который живет в этой же области видимости.
         memory_allocate_info.p_next = &mut import_fd_info as *mut _ as *mut _;
         
-        let memory = self.device.allocate_memory(&memory_allocate_info, None)
+        let memory = unsafe { self.device.allocate_memory(&memory_allocate_info, None) }
             .map_err(|e| format!("Не удалось импортировать DMA-BUF: {}", e))?;
         
-        self.device.bind_image_memory(image, memory, 0)
+        unsafe { self.device.bind_image_memory(image, memory, 0) }
             .map_err(|e| format!("Не удалось привязать память: {}", e))?;
         
         info!("✅ DMA-BUF импортирован успешно (image={:?}, memory={:?})", image, memory);
         
         Ok(ImportedDmaBuf {
+            fd,
             width,
             height,
             format: vk::Format::R8G8B8A8_UNORM,
@@ -195,6 +190,7 @@ impl Drop for DmaBufImporter {
 }
 
 pub struct ImportedDmaBuf {
+    pub fd: RawFd,
     pub width: u32,
     pub height: u32,
     pub format: vk::Format,
@@ -227,12 +223,10 @@ pub fn init_importer() -> bool {
     }
 }
 
-/// Безопасная обертка для импорта
 pub fn import_dmabuf(fd: RawFd, width: u32, height: u32) -> Option<ImportedDmaBuf> {
     let guard = IMPORTER.lock().unwrap();
     match guard.as_ref() {
         Some(importer) => {
-            // SAFETY: fd должен быть валидным DMA-BUF, а importer инициализирован
             unsafe {
                 match importer.import(fd, width, height) {
                     Ok(buf) => Some(buf),

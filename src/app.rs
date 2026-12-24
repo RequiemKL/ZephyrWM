@@ -190,7 +190,7 @@ impl ApplicationHandler for App {
             info!("📦 Создано первое 3D-окно в ECS: {:?}", entity);
 
             let window_clone = window.clone();
-            let renderer = pollster::block_on(Renderer::new(window_clone));
+            let renderer = Renderer::new(&window_clone).expect("Не удалось инициализировать Vulkan рендерер");
             self.renderer = Some(renderer);
             self.window = Some(window);
             
@@ -290,7 +290,7 @@ impl ApplicationHandler for App {
             }
             WindowEvent::Resized(new_size) => {
                 if let Some(renderer) = &mut self.renderer {
-                    renderer.resize(new_size);
+                    renderer.resize(new_size.width, new_size.height);
                 }
                 if let Some(window) = &self.window {
                     window.request_redraw();
@@ -308,10 +308,11 @@ impl ApplicationHandler for App {
                         let projection = self.player.projection_matrix(aspect);
                         
                         let uniforms = WindowUniforms {
-                            model_pos: [transform.position[0], transform.position[1]],
-                            model_scale: [surface.width as f32, surface.height as f32],
+                            model_pos: [transform.position[0], transform.position[1], 0.0, 0.0],
+                            model_scale: [surface.width as f32, surface.height as f32, 0.0, 0.0],
                             view: self.player.camera.view_matrix().cols,
                             projection: projection.cols,
+                            color: [1.0, 1.0, 1.0, 1.0],
                         };
                         renderer.update_window_uniforms(uniforms);
                         

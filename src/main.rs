@@ -4,7 +4,7 @@
 
 mod app;
 mod components;
-mod renderer;
+mod renderer;  // 🆕 Чистый Vulkan рендерер на ash
 mod math;
 mod player;
 mod chrome;
@@ -13,7 +13,7 @@ mod zbridge;
 mod config;
 
 use app::App;
-use log::info;
+use log::{info, warn};
 use winit::event_loop::EventLoop;
 
 fn main() {
