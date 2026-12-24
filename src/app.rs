@@ -5,6 +5,9 @@ use crate::components::{Transform, WindowSurface};
 use crate::config::{parse_keycode, Config};
 use crate::player::{InteractionMode, MovementMode, Player};
 use crate::renderer::{ChromeUniforms, Renderer, ToolbarItemUniform, ToolbarUniform, WindowUniforms};
+use crate::zbridge::dmabuf_import::DmaBufImporter;
+use std::sync::mpsc;
+use std::os::unix::io::RawFd;
 use hecs::World;
 use log::info;
 use std::sync::Arc;
@@ -21,10 +24,13 @@ pub struct App {
     player: Player,
     config: Config,
     test_window_entity: Option<hecs::Entity>,
+    pub dmabuf_importer: Option<DmaBufImporter>,
+    pub rx: mpsc::Receiver<(RawFd, u32, u32)>,
+
 }
 
 impl App {
-    pub fn new() -> Self {
+    pub fn new(rx: mpsc::Receiver<(RawFd, u32, u32)>) -> Self {
         let config = Config::load();
         let mut player = Player::new();
         
@@ -44,7 +50,9 @@ impl App {
             renderer: None,
             player,
             config,
+            rx,
             test_window_entity: None,
+            dmabuf_importer: None,
         }
     }
 }
@@ -190,8 +198,23 @@ impl ApplicationHandler for App {
             info!("📦 Создано первое 3D-окно в ECS: {:?}", entity);
 
             let window_clone = window.clone();
-            let renderer = Renderer::new(&window_clone).expect("Не удалось инициализировать Vulkan рендерер");
-            self.renderer = Some(renderer);
+            let mut renderer = Renderer::new(&window_clone).expect("Не удалось инициализировать Vulkan рендерер");
+                    
+                    // 🆕 Создаем DmaBufImporter, используя device из Renderer
+                    let dmabuf_importer = DmaBufImporter::new_with_device(
+                        &renderer.instance,
+                        renderer.physical_device,
+                        &renderer.device,
+                    );
+                    log::info!("🚀 DmaBufImporter создан на device Renderer — готов к нулевому копированию!");
+                    
+                    // Сохраняем импортер в App
+                    self.dmabuf_importer = Some(dmabuf_importer);
+                    
+                    // 🆕 Настраиваем Graphics Pipeline для текстур
+                    renderer.setup_texture_pipeline().expect("Не удалось настроить texture pipeline");
+                    renderer.create_test_texture(800, 600).expect("Не удалось создать тестовую текстуру");
+                    self.renderer = Some(renderer);
             self.window = Some(window);
             
             if let Some(win) = &self.window {
@@ -364,6 +387,37 @@ impl ApplicationHandler for App {
                 }
             }
             _ => {}
+        }
+    }
+
+    fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
+        // 🆕 Проверяем канал на наличие новых DMA-BUF от клиента (каждый кадр)
+        while let Ok((fd, w, h)) = self.rx.try_recv() {
+            log::info!("📥 Получен DMA-BUF fd={} ({}x{}) из канала", fd, w, h);
+            if let Some(ref importer) = self.dmabuf_importer {
+                unsafe {
+                    match importer.import(fd, w, h) {
+                        Ok(dmabuf) => {
+                            log::info!("✅ DMA-BUF импортирован (image={:?}), создаём texture view...", dmabuf.image);
+                            if let Some(ref mut renderer) = self.renderer {
+                                match renderer.create_texture_view(dmabuf) {
+                                    Ok(texture) => {
+                                        renderer.current_texture = Some(texture);
+                                        log::info!("🎨 Текстура создана, запрашиваем перерисовку");
+                                    }
+                                    Err(e) => log::error!("❌ Ошибка создания texture view: {}", e),
+                                }
+                            }
+                        }
+                        Err(e) => log::error!("❌ Ошибка импорта DMA-BUF: {}", e),
+                    }
+                }
+            }
+        }
+        
+        // Непрерывный рендеринг
+        if let Some(window) = &self.window {
+            window.request_redraw();
         }
     }
 }

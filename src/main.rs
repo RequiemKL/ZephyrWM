@@ -15,6 +15,8 @@ mod config;
 use app::App;
 use log::{info, warn};
 use winit::event_loop::EventLoop;
+use std::sync::mpsc;
+use std::os::unix::io::RawFd;
 
 fn main() {
     env_logger::builder()
@@ -24,20 +26,19 @@ fn main() {
 
     info!("🌬️ ZephyrWM: Ядро инициализировано!");
     info!("🚀 Добро пожаловать в третье измерение (ось Z).");
-    // 🆕 Инициализируем Vulkan импортер DMA-BUF
+    // 🆕 Проверяем поддержку DMA-BUF (импортер создастся после Renderer)
     if crate::zbridge::dmabuf_import::check_dmabuf_support() {
-        if crate::zbridge::dmabuf_import::init_importer() {
-            info!("🚀 Vulkan импортер DMA-BUF готов к работе (нулевое копирование)");
-        } else {
-            warn!("⚠️ Не удалось инициализировать импортер");
-        }
+        info!("✅ DMA-BUF поддерживается — импортер будет создан после инициализации Renderer");
     } else {
-        warn!("⚠️ Прямой импорт DMA-BUF не поддерживается");
+        warn!("⚠️ DMA-BUF не поддерживается");
     }
 
 
+    // 🆕 Канал для передачи DMA-BUF из Z-Bridge потока в главный
+    let (tx, rx) = mpsc::channel::<(RawFd, u32, u32)>();
+
     // 🆕 Запускаем Z-Bridge сервер в отдельном потоке
-    std::thread::spawn(|| {
+    std::thread::spawn(move || {
         match crate::zbridge::ZBridgeServer::new() {
             Ok(server) => {
                 log::info!("🌉 Z-Bridge сервер запущен и готов принимать подключения на ./zephyrwm.sock");
@@ -68,9 +69,13 @@ fn main() {
                                             msg.dma_buf_fd
                                         );
                                         
-                                        // Если это Buffer с dma_fd — маппим и читаем
+                                        // Если это Buffer с dma_fd — отправляем в главный поток для импорта
                                         if msg.header.msg_type == 2 {
                                             if let Some(fd) = msg.dma_buf_fd {
+                                                let w = msg.header.width as u32;
+                                                let h = msg.header.height as u32;
+                                                log::info!("📤 Отправляем DMA-BUF fd={} ({}x{}) в главный поток", fd, w, h);
+                                                let _ = tx.send((fd, w, h));
                                                 let width = msg.header.width as u32;
                                                 let height = msg.header.height as u32;
                                                 let size = (width * height * 4) as usize;
@@ -174,7 +179,7 @@ fn main() {
     });
 
     let event_loop = EventLoop::new().unwrap();
-    let mut app = App::new();
+    let mut app = App::new(rx);
     
     event_loop.run_app(&mut app).unwrap();
 }

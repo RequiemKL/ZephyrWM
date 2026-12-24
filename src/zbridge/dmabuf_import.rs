@@ -1,122 +1,39 @@
-//! # Прямой импорт DMA-BUF через Vulkan (Pure Ash)
+//! # Прямой импорт DMA-BUF через Vulkan
 //!
 //! Использует VK_EXT_external_memory_dma_buf для нулевого копирования.
+//! ВАЖНО: использует ТОТ ЖЕ device, что и Renderer (для vkCmdCopyImage).
 
 #![allow(dead_code)]
 
 use std::os::unix::io::RawFd;
 use std::ffi::CStr;
-use std::sync::Mutex;
 use log::{info, error, warn};
 use ash::vk;
 
-/// Глобальный импортер (singleton)
-static IMPORTER: Mutex<Option<DmaBufImporter>> = Mutex::new(None);
-
+/// Импортер DMA-BUF (не владеет device, использует из Renderer)
 pub struct DmaBufImporter {
-    pub instance: ash::Instance,
-    pub physical_device: vk::PhysicalDevice,
-    pub device: ash::Device,
-    pub queue: vk::Queue,
-    pub queue_family_index: u32,
+    instance: ash::Instance,
+    physical_device: vk::PhysicalDevice,
+    pub device: ash::Device, // Клон device из Renderer
 }
 
 impl DmaBufImporter {
-    pub fn new() -> Result<Self, String> {
-        info!("🏗️ Создаем DmaBufImporter...");
+    /// Создает импортер, используя device из Renderer
+    pub fn new_with_device(
+        instance: &ash::Instance,
+        physical_device: vk::PhysicalDevice,
+        device: &ash::Device,
+    ) -> Self {
+        info!("🏗️ Создаем DmaBufImporter с device из Renderer...");
         
-        let entry = unsafe { ash::Entry::load() }
-            .map_err(|e| format!("Не удалось загрузить Vulkan: {}", e))?;
-        
-        let app_name = c"ZephyrWM";
-        let engine_name = c"ZephyrEngine";
-        
-        let app_info = vk::ApplicationInfo::default()
-            .application_name(app_name)
-            .application_version(vk::make_api_version(0, 1, 0, 0))
-            .engine_name(engine_name)
-            .engine_version(vk::make_api_version(0, 1, 0, 0))
-            .api_version(vk::API_VERSION_1_2);
-        
-        let instance_create_info = vk::InstanceCreateInfo::default()
-            .application_info(&app_info);
-        
-        let instance = unsafe { entry.create_instance(&instance_create_info, None) }
-            .map_err(|e| format!("Не удалось создать instance: {}", e))?;
-        
-        let physical_devices = unsafe { instance.enumerate_physical_devices() }
-            .map_err(|e| format!("Не удалось получить GPU: {}", e))?;
-        
-        let mut chosen_device = None;
-        let mut chosen_queue_family = 0;
-        
-        for &pd in &physical_devices {
-            let extensions = unsafe { instance.enumerate_device_extension_properties(pd) }
-                .unwrap_or_default();
-            
-            let has_dma_buf = extensions.iter().any(|ext| {
-                let ext_name = unsafe { CStr::from_ptr(ext.extension_name.as_ptr()) };
-                ext_name.to_bytes() == b"VK_EXT_external_memory_dma_buf"
-            });
-            
-            let has_external_fd = extensions.iter().any(|ext| {
-                let ext_name = unsafe { CStr::from_ptr(ext.extension_name.as_ptr()) };
-                ext_name.to_bytes() == b"VK_KHR_external_memory_fd"
-            });
-            
-            if !has_dma_buf || !has_external_fd {
-                continue;
-            }
-            
-            let queue_props = unsafe { instance.get_physical_device_queue_family_properties(pd) };
-            for (idx, family) in queue_props.iter().enumerate() {
-                if family.queue_flags.contains(vk::QueueFlags::GRAPHICS) 
-                    && family.queue_flags.contains(vk::QueueFlags::COMPUTE) {
-                    chosen_device = Some(pd);
-                    chosen_queue_family = idx as u32;
-                    info!("✅ Выбран GPU с поддержкой DMA-BUF (queue family {})", idx);
-                    break;
-                }
-            }
-            
-            if chosen_device.is_some() {
-                break;
-            }
-        }
-        
-        let physical_device = chosen_device
-            .ok_or_else(|| "Не найден GPU с поддержкой DMA-BUF".to_string())?;
-        
-        let device_extensions_raw = [
-            ash::khr::external_memory_fd::NAME.as_ptr(),
-            ash::ext::external_memory_dma_buf::NAME.as_ptr(),
-        ];
-        
-        let priority = [1.0f32];
-        let queue_create_info = vk::DeviceQueueCreateInfo::default()
-            .queue_family_index(chosen_queue_family)
-            .queue_priorities(&priority);
-        
-        let device_create_info = vk::DeviceCreateInfo::default()
-            .queue_create_infos(std::slice::from_ref(&queue_create_info))
-            .enabled_extension_names(&device_extensions_raw);
-        
-        let device = unsafe { instance.create_device(physical_device, &device_create_info, None) }
-            .map_err(|e| format!("Не удалось создать device: {}", e))?;
-        
-        let queue = unsafe { device.get_device_queue(chosen_queue_family, 0) };
-        
-        info!("✅ DmaBufImporter создан успешно");
-        
-        Ok(Self {
-            instance,
+        Self {
+            instance: instance.clone(),
             physical_device,
-            device,
-            queue,
-            queue_family_index: chosen_queue_family,
-        })
+            device: device.clone(),
+        }
     }
     
+    /// Импортирует DMA-BUF fd в VkImage на device Renderer
     pub unsafe fn import(&self, fd: RawFd, width: u32, height: u32) -> Result<ImportedDmaBuf, String> {
         info!("🚀 Импортируем DMA-BUF fd={} ({}x{})...", fd, width, height);
         
@@ -128,7 +45,7 @@ impl DmaBufImporter {
             .array_layers(1)
             .samples(vk::SampleCountFlags::TYPE_1)
             .tiling(vk::ImageTiling::OPTIMAL)
-            .usage(vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_SRC)
+            .usage(vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST)
             .sharing_mode(vk::SharingMode::EXCLUSIVE)
             .initial_layout(vk::ImageLayout::UNDEFINED);
         
@@ -165,7 +82,7 @@ impl DmaBufImporter {
         unsafe { self.device.bind_image_memory(image, memory, 0) }
             .map_err(|e| format!("Не удалось привязать память: {}", e))?;
         
-        info!("✅ DMA-BUF импортирован успешно (image={:?}, memory={:?})", image, memory);
+        info!("✅ DMA-BUF импортирован на device Renderer (image={:?})", image);
         
         Ok(ImportedDmaBuf {
             fd,
@@ -179,16 +96,6 @@ impl DmaBufImporter {
     }
 }
 
-impl Drop for DmaBufImporter {
-    fn drop(&mut self) {
-        info!("🗑️ Освобождаем DmaBufImporter");
-        unsafe {
-            self.device.destroy_device(None);
-            self.instance.destroy_instance(None);
-        }
-    }
-}
-
 pub struct ImportedDmaBuf {
     pub fd: RawFd,
     pub width: u32,
@@ -196,7 +103,7 @@ pub struct ImportedDmaBuf {
     pub format: vk::Format,
     pub image: vk::Image,
     pub memory: vk::DeviceMemory,
-    device: ash::Device,
+    pub device: ash::Device,
 }
 
 impl Drop for ImportedDmaBuf {
@@ -209,75 +116,29 @@ impl Drop for ImportedDmaBuf {
     }
 }
 
-pub fn init_importer() -> bool {
-    match DmaBufImporter::new() {
-        Ok(importer) => {
-            let mut guard = IMPORTER.lock().unwrap();
-            *guard = Some(importer);
-            true
-        }
-        Err(e) => {
-            error!("❌ Не удалось инициализировать DmaBufImporter: {}", e);
-            false
-        }
-    }
-}
-
-pub fn import_dmabuf(fd: RawFd, width: u32, height: u32) -> Option<ImportedDmaBuf> {
-    let guard = IMPORTER.lock().unwrap();
-    match guard.as_ref() {
-        Some(importer) => {
-            unsafe {
-                match importer.import(fd, width, height) {
-                    Ok(buf) => Some(buf),
-                    Err(e) => {
-                        error!("❌ Ошибка импорта: {}", e);
-                        None
-                    }
-                }
-            }
-        }
-        None => {
-            error!("❌ Импортер не инициализирован");
-            None
-        }
-    }
-}
-
+/// Проверяет поддержку DMA-BUF (для логирования при старте)
 pub fn check_dmabuf_support() -> bool {
     info!("🔍 Проверяем поддержку прямого импорта DMA-BUF...");
     
     let entry = match unsafe { ash::Entry::load() } {
         Ok(e) => e,
-        Err(_e) => {
-            error!("❌ Не удалось загрузить Vulkan");
-            return false;
-        }
+        Err(_) => return false,
     };
     
-    let app_name = c"ZephyrWM";
-    let engine_name = c"ZephyrEngine";
-    
     let app_info = vk::ApplicationInfo::default()
-        .application_name(app_name)
-        .application_version(vk::make_api_version(0, 1, 0, 0))
-        .engine_name(engine_name)
-        .engine_version(vk::make_api_version(0, 1, 0, 0))
+        .application_name(c"ZephyrWM")
         .api_version(vk::API_VERSION_1_2);
     
     let create_info = vk::InstanceCreateInfo::default().application_info(&app_info);
     
     let instance = match unsafe { entry.create_instance(&create_info, None) } {
         Ok(inst) => inst,
-        Err(_e) => {
-            error!("❌ Не удалось создать instance");
-            return false;
-        }
+        Err(_) => return false,
     };
     
     let physical_devices = match unsafe { instance.enumerate_physical_devices() } {
         Ok(devices) => devices,
-        Err(_e) => {
+        Err(_) => {
             unsafe { instance.destroy_instance(None); }
             return false;
         }
